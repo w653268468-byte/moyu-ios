@@ -77,6 +77,8 @@ private struct EPUBReaderView: View {
                 onProgress: { if chapter == readingChapter { save($0) } }, onNavigate: navigate, onBoundary: { jump(chapter + $0, atEnd: $0 < 0) },
                 toggleChrome: { style.fullScreen.toggle() }, onError: { webError = $0 })
                 .id(chapter)
+                .padding(.leading, ReaderViewport.safeInsets.left)
+                .padding(.trailing, ReaderViewport.safeInsets.right)
                 .padding(.top, ReaderViewport.safeInsets.top)
                 .padding(.bottom, ReaderViewport.safeInsets.bottom)
 

@@ -27,8 +27,15 @@ import CoreText
                       height: max(40, viewport.height - style.verticalMargin * 2 - safe.top - safe.bottom - 26 - (heading ? 28 : 0)))
     }
 
+    private func key(text: String, size: CGSize, style: ReadingStyle) -> Key {
+        Key(text: TextPagination.readingText(text), settings: "\(size.width)-\(size.height)-\(style.uiFont.fontName)-\(style.fontSize)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.indent)-\(style.letterSpacing)-\(style.paperName)")
+    }
+    func cached(text: String, size: CGSize, style: ReadingStyle) -> Layout? {
+        values[key(text: text, size: size, style: style)]
+    }
+
     func layout(text: String, size: CGSize, style: ReadingStyle) async throws -> Layout {
-        let key = Key(text: TextPagination.readingText(text), settings: "\(size.width)-\(size.height)-\(style.uiFont.fontName)-\(style.fontSize)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.indent)-\(style.letterSpacing)-\(style.paperName)")
+        let key = key(text: text, size: size, style: style)
         if var value = values[key] { touch(key); value.reused = true; return value }
         let task: Task<Layout, Error>
         if let existing = running[key] { task = existing }

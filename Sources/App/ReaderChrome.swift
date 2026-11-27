@@ -26,6 +26,8 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                     let safe = ReaderViewport.safeInsets
                     VStack(spacing: 0) {
                         top()
+                            .padding(.leading, max(geometry.safeAreaInsets.leading, safe.left))
+                            .padding(.trailing, max(geometry.safeAreaInsets.trailing, safe.right))
                             .padding(.top, max(geometry.safeAreaInsets.top, safe.top))
                             .background(paper.background.opacity(0.98))
                             .overlay(alignment: .bottom) { Rectangle().fill(paper.ink.opacity(0.08)).frame(height: 0.5) }
@@ -38,6 +40,8 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                                     .font(.caption).padding(.horizontal, 16).frame(minHeight: 36)
                             }.accessibilityIdentifier("reader.hideControls")
                         }
+                        .padding(.leading, max(geometry.safeAreaInsets.leading, safe.left))
+                        .padding(.trailing, max(geometry.safeAreaInsets.trailing, safe.right))
                         .padding(.bottom, max(geometry.safeAreaInsets.bottom, safe.bottom))
                         .background(paper.background.opacity(0.98))
                         .overlay(alignment: .top) { Rectangle().fill(paper.ink.opacity(0.08)).frame(height: 0.5) }

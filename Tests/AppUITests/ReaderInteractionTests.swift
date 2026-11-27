@@ -116,6 +116,9 @@ final class ReaderInteractionTests: XCTestCase {
             XCTAssertEqual(indicator.label, pageBeforeControls, "Opening controls must not repaginate")
             XCTAssertEqual(text.label, textBeforeControls, "Opening controls must preserve the visible text")
             XCTAssertEqual(canvas.frame, canvasBeforeControls, "The paper must remain full screen with controls visible")
+            let controlsCapture = XCTAttachment(screenshot: app.screenshot())
+            controlsCapture.name = curl ? "curl-floating-controls" : "slide-floating-controls"
+            controlsCapture.lifetime = .keepAlways; add(controlsCapture)
             let hideControls = app.buttons["reader.hideControls"]
             XCTAssertTrue(hideControls.waitForExistence(timeout: 5))
             hideControls.tap()

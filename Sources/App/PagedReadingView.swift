@@ -85,27 +85,31 @@ struct PagedReadingView: View {
             let bottom = style.verticalMargin + max(geometry.safeAreaInsets.bottom, windowInsets.bottom)
             let height = max(40, geometry.size.height - top - bottom - 26 - (showTitle ? 28 : 0))
             let side = (geometry.size.width - width) / 2
+            let warm = pages.isEmpty ? ReadingPageCache.shared.cached(text: text, size: CGSize(width: width, height: height), style: style) : nil
+            let displayedRanges = pages.isEmpty ? (warm?.ranges ?? []) : pages
+            let displayedText = warm?.text ?? attributed
+            let displayedPage = pages.isEmpty ? (displayedRanges.lastIndex(where: { $0.location <= max(0, resumeOffset) }) ?? 0) : page
             ZStack {
                     if let failure { Text(failure).font(.callout) }
-                    else if style.pageAnimation == "curl", !pages.isEmpty {
-                        CurlReadingView(text: attributed, ranges: pages, page: page, paper: UIColor(style.paper.background),
+                    else if style.pageAnimation == "curl", !displayedRanges.isEmpty {
+                        CurlReadingView(text: displayedText, ranges: displayedRanges, page: displayedPage, paper: UIColor(style.paper.background),
                             onPage: selectPage, previousChapter: previousChapter, nextChapter: nextChapter,
                             toggleChrome: toggleChrome,
                             contentInsets: UIEdgeInsets(top: top + (showTitle ? 28 : 0), left: side, bottom: bottom + 26, right: side),
                             title: showTitle ? title : nil, ink: UIColor(style.paper.ink)).id(layoutID)
-                    } else if pages.indices.contains(page) {
+                    } else if displayedRanges.indices.contains(displayedPage) {
                         VStack(spacing: 0) {
                             if showTitle { Text(title).font(.caption).lineLimit(1).opacity(0.6).frame(height: 28, alignment: .topLeading).frame(maxWidth: .infinity, alignment: .leading) }
-                            PageDrawing(text: attributed, range: pages[page], ink: UIColor(style.paper.ink)).frame(width: width, height: height)
+                            PageDrawing(text: displayedText, range: displayedRanges[displayedPage], ink: UIColor(style.paper.ink)).frame(width: width, height: height)
                                 .accessibilityAction(named: "下一页") { move(1) }
                                 .accessibilityAction(named: "上一页") { move(-1) }
                                 .accessibilityAction(named: "阅读菜单") { toggleChrome() }
-                            Text("\(page + 1) / \(pages.count)").font(.caption2).monospacedDigit().opacity(0.6).frame(height: 26, alignment: .bottom)
+                            Text("\(displayedPage + 1) / \(displayedRanges.count)").font(.caption2).monospacedDigit().opacity(0.6).frame(height: 26, alignment: .bottom)
                                 .accessibilityIdentifier("reader.pageIndicator")
                         }.padding(.top, top).padding(.bottom, bottom).padding(.horizontal, side)
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .background(style.paper.background)
-                            .id(page)
+                            .id(displayedPage)
                             .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading), removal: .move(edge: forward ? .leading : .trailing)))
                     } else { ProgressView("正在分页…") }
                 }.frame(width: geometry.size.width, height: geometry.size.height).background(style.paper.background).clipped()
@@ -119,7 +123,7 @@ struct PagedReadingView: View {
                 .overlay(alignment: .topTrailing) {
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--ui-prefetch-reader") {
-                        Text(reusedLayout ? "layout:cached" : "layout:cold").font(.caption2).accessibilityIdentifier("prefetch.layout").allowsHitTesting(false)
+                        Text(reusedLayout || warm != nil ? "layout:cached" : "layout:cold").font(.caption2).accessibilityIdentifier("prefetch.layout").allowsHitTesting(false)
                     }
                     #endif
                 }
