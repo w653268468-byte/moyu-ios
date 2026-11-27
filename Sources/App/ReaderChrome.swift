@@ -51,6 +51,7 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                       }
                     }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                     .foregroundStyle(paper.ink)
                     .allowsHitTesting(!hidden)
                     .accessibilityHidden(hidden)

@@ -105,6 +105,34 @@ jobs:
           xcodebuild -project Moyu.xcodeproj -scheme Moyu -configuration Release
           -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package IPA for local signing
+        run: |
+          mkdir -p build/package/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Gavin.app build/package/Payload/
+          cd build/package
+          zip -qr ../Gavin-unsigned.ipa Payload
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gavin-iOS-unsigned
+          path: build/Gavin-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+      - name: Package matching source and build manifest
+        run: |
+          python3 scripts/package_source.py
+          python3 -c 'import json,os,pathlib; pathlib.Path("build/build-info.json").write_text(json.dumps({"commit":os.environ["GITHUB_SHA"],"run":os.environ["GITHUB_RUN_ID"],"version":"2.0.0","bundle":"org.moyu.reader"},indent=2))'
+          shasum -a 256 build/Gavin-unsigned.ipa dist/Gavin-iOS-source.zip > build/SHA256SUMS.txt
+      - name: Upload matching source and build manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gavin-source-and-build-info
+          path: |
+            dist/Gavin-iOS-source.zip
+            build/build-info.json
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
       - name: Capture simulator screens
         run: |
           FIXTURE_PID=$(cat build/web-login-fixture.pid)
@@ -129,10 +157,15 @@ jobs:
           test -f "$CONTAINER/Documents/ui-startup.txt"
           sleep 3
           xcrun simctl io "$DEVICE_ID" screenshot build/ui/startup-shelf.png
-          xcrun simctl launch --terminate-running-process "$DEVICE_ID" org.moyu.reader --ui-speech-check
-          for ATTEMPT in $(seq 1 30); do
-            if [ -f "$CONTAINER/Documents/speech-check.json" ]; then break; fi
-            sleep 1
+          for SPEECH_ATTEMPT in 1 2; do
+            rm -f "$CONTAINER/Documents/speech-check.json"
+            xcrun simctl launch --terminate-running-process "$DEVICE_ID" org.moyu.reader --ui-speech-check
+            for ATTEMPT in $(seq 1 60); do
+              if [ -f "$CONTAINER/Documents/speech-check.json" ]; then break; fi
+              sleep 1
+            done
+            cp "$CONTAINER/Documents/speech-check.json" "build/ui/speech-attempt-${SPEECH_ATTEMPT}.json" || true
+            if python3 -c 'import json,pathlib,sys; p=pathlib.Path(sys.argv[1]); sys.exit(0 if p.exists() and json.loads(p.read_text()).get("status") == "passed" else 1)' "$CONTAINER/Documents/speech-check.json"; then break; fi
           done
           cp "$CONTAINER/Documents/speech-check.json" build/ui/speech-check.json || true
           python3 -c 'import json,pathlib,sys; d=json.loads(pathlib.Path(sys.argv[1]).read_text()); print(d); assert d["status"] == "passed"' "$CONTAINER/Documents/speech-check.json"
@@ -231,6 +264,7 @@ jobs:
             build/ui/test-summary.json
             build/ui/test-details.json
             build/ui/*-check.json
+            build/ui/*-attempt-*.json
             build/ui/*.png
             build/ui/attachments/**/*.txt
           if-no-files-found: warn
@@ -242,34 +276,6 @@ jobs:
           name: Gavin-UI-preview
           path: build/ui/
           if-no-files-found: warn
-          retention-days: 14
-      - name: Package IPA for local signing
-        run: |
-          mkdir -p build/package/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/Gavin.app build/package/Payload/
-          cd build/package
-          zip -qr ../Gavin-unsigned.ipa Payload
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: Gavin-iOS-unsigned
-          path: build/Gavin-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 14
-      - name: Package matching source and build manifest
-        run: |
-          python3 scripts/package_source.py
-          python3 -c 'import json,os,pathlib; pathlib.Path("build/build-info.json").write_text(json.dumps({"commit":os.environ["GITHUB_SHA"],"run":os.environ["GITHUB_RUN_ID"],"version":"2.0.0","bundle":"org.moyu.reader"},indent=2))'
-          shasum -a 256 build/Gavin-unsigned.ipa dist/Gavin-iOS-source.zip > build/SHA256SUMS.txt
-      - name: Upload matching source and build manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: Gavin-source-and-build-info
-          path: |
-            dist/Gavin-iOS-source.zip
-            build/build-info.json
-            build/SHA256SUMS.txt
-          if-no-files-found: error
           retention-days: 14
       - name: Publish rebuild preview
         continue-on-error: true

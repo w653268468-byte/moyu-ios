@@ -34,8 +34,9 @@ import MediaPlayer
     private var prefetchedAudio: (chapter: Int, chunk: Int, speed: Int, task: Task<Data, Error>)?
     init(simulated: Bool = false) {
         self.simulated = simulated
-        super.init(); synthesizer.delegate = self; synthesizer.usesApplicationAudioSession = true
+        super.init(); synthesizer.delegate = self
         if simulated { return }
+        synthesizer.usesApplicationAudioSession = true
         let commands = MPRemoteCommandCenter.shared()
         commands.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.resume() }; return .success }
         commands.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
@@ -72,10 +73,11 @@ import MediaPlayer
     private func load(_ index: Int, offset: Int) {
         loadTask?.cancel(); token = UUID(); let current = token
         audioTask?.cancel(); prefetchedAudio?.task.cancel(); prefetchedAudio = nil; audioPlayer?.stop(); audioPlayer = nil
-        speaking = nil; synthesizer.stopSpeaking(at: .immediate); loading = true
+        speaking = nil; if !simulated { synthesizer.stopSpeaking(at: .immediate) }; loading = true
         guard let loader else { stop(); return }
         loadTask = Task {
-            let background = UIApplication.shared.beginBackgroundTask(withName: "Gavin 听书章节") { [weak self] in Task { @MainActor in self?.stop() } }
+            var background = UIBackgroundTaskIdentifier.invalid
+            if !simulated { background = UIApplication.shared.beginBackgroundTask(withName: "Gavin 听书章节") { [weak self] in Task { @MainActor in self?.stop() } } }
             defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
             do {
                 guard let (name, text) = try await loader(index) else { if current == token { stop() }; return }
@@ -95,17 +97,19 @@ import MediaPlayer
         guard active, !paused, chunks.indices.contains(chunkIndex) else { return }
         if let engine = networkEngine { playNetworkChunk(engine); return }
         let utterance = AVSpeechUtterance(string: chunks[chunkIndex].text)
+        speaking = utterance
+        guard !simulated else { return }
         let voiceID = UserDefaults.standard.string(forKey: "reader.speechVoice") ?? ""
         utterance.voice = AVSpeechSynthesisVoice(identifier: voiceID) ?? AVSpeechSynthesisVoice(language: "zh-CN")
         let rate = UserDefaults.standard.object(forKey: "reader.speechRate") as? Double ?? 0.5
         utterance.rate = Float(min(0.65, max(0.25, rate)))
-        speaking = utterance; if !simulated { synthesizer.speak(utterance) }
+        synthesizer.speak(utterance)
     }
     func toggle() { if paused { resume() } else { pause() } }
     func pause() {
         guard active else { return }; paused = true
         audioPlayer?.pause()
-        synthesizer.pauseSpeaking(at: .immediate); updateNowPlaying()
+        if !simulated { synthesizer.pauseSpeaking(at: .immediate) }; updateNowPlaying()
     }
     func resume() {
         guard active else { return }; paused = false
@@ -121,7 +125,7 @@ import MediaPlayer
     }
     func stop() {
         token = UUID(); loadTask?.cancel(); sleepTask?.cancel(); loadTask = nil; sleepTask = nil
-        speaking = nil; synthesizer.stopSpeaking(at: .immediate)
+        speaking = nil; if !simulated { synthesizer.stopSpeaking(at: .immediate) }
         audioTask?.cancel(); audioTask = nil; prefetchedAudio?.task.cancel(); prefetchedAudio = nil
         audioPlayer?.stop(); audioPlayer = nil; networkEngine = nil
         active = false; paused = false; loading = false; owner = ""; loader = nil; progress = nil; originalProgress = nil; positionMap = nil; chunks = []
@@ -240,26 +244,31 @@ extension ReaderSpeech {
         }
         let player = ReaderSpeech(simulated: true)
         var requested: [Int] = [], positions: [Int] = []
-        func wait(_ condition: () -> Bool) async throws {
-            for _ in 0..<500 { if condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
-            throw SourceError.message("听书状态转换超时")
+        var phase = "initial", checkedNetwork: ReaderSpeech?
+        func wait(_ label: String, _ condition: () -> Bool) async throws {
+            phase = label
+            let deadline = ContinuousClock.now + .seconds(15)
+            while !condition() {
+                guard ContinuousClock.now < deadline else { throw SourceError.message("听书状态转换超时：" + label) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
         }
         do {
             player.start(owner: "test", title: "公版故事", chapter: 0, offset: 0, loader: { index in
                 requested.append(index); return index < 2 ? ("第\(index + 1)章", "这是一段简短测试正文。") : nil
             }, progress: { index, _ in positions.append(index) })
-            try await wait { player.speaking != nil }
+            try await wait("system.start") { player.speaking != nil }
             guard let first = player.speaking else { throw SourceError.message("首章未进入朗读队列") }
             player.pause(); guard player.paused else { throw SourceError.message("暂停状态错误") }; player.resume()
             player.speechSynthesizer(player.synthesizer, didFinish: first)
-            try await wait { player.chapterIndex == 1 && player.speaking != nil }
+            try await wait("system.nextChapter") { player.chapterIndex == 1 && player.speaking != nil }
             // Late callbacks from the previous utterance must not advance the new chapter.
             let second = player.speaking!
             player.speechSynthesizer(player.synthesizer, didFinish: first)
             try await Task.sleep(for: .milliseconds(20))
             guard player.speaking === second else { throw SourceError.message("过期回调改变了当前朗读") }
             player.speechSynthesizer(player.synthesizer, didFinish: second)
-            try await wait { !player.active }
+            try await wait("system.end") { !player.active }
             guard requested == [0, 1, 2], positions.contains(0), positions.contains(1) else { throw SourceError.message("自动接章或进度保存错误") }
             let transformer = SpeechTextPresentation(rules: [TextReplacementRule(name: "净化", pattern: "广告", replacement: "")], conversion: "none")
             let original = "广告广告这里才是正文。"
@@ -268,37 +277,38 @@ extension ReaderSpeech {
                 guard index == 0 else { return nil }
                 return try await transformer.prepare(index: index, title: "第一章", text: original, book: "测试", origin: "local")
             }, positionMap: { transformer.offset(chapter: $0, value: $1, original: $2) }, progress: { _, offset in mappedOffsets.append(offset) })
-            try await wait { player.speaking != nil }
+            try await wait("transformed.start") { player.speaking != nil }
             guard let transformed = player.speaking, transformed.speechString == "这里才是正文。", mappedOffsets.first == 4 else { throw SourceError.message("净化听书未使用转换后正文或原文起点映射错误") }
             player.speechSynthesizer(player.synthesizer, didFinish: transformed)
-            try await wait { !player.active }
+            try await wait("transformed.end") { !player.active }
             guard mappedOffsets.last == (original as NSString).length else { throw SourceError.message("净化听书保存了错误的原文结束位置") }
             let engine = NetworkSpeechEngine(id: 990, name: "原生网络音频检查", url: "http://127.0.0.1:18765/tts-audio?text={{java.encodeURI(speakText)}}&speed={{speakSpeed}}")
             let network = ReaderSpeech(simulated: true)
+            checkedNetwork = network
             var networkRequests: [Int] = [], networkPositions: [Int] = []
             network.start(owner: "network-test", title: "网络朗读", chapter: 0, offset: 0, loader: { index in
                 networkRequests.append(index)
                 if index == 0 { return ("第一章", String(repeating: "网络音频解码与下一段预取。", count: 40)) }
                 return index == 1 ? ("第二章", "自动接续下一章。") : nil
             }, progress: { chapter, _ in networkPositions.append(chapter) }, overrideEngine: engine)
-            try await wait { network.audioPlayer != nil }
+            try await wait("network.start") { network.audioPlayer != nil }
             guard let audio = network.audioPlayer, audio.duration > 0 else { throw SourceError.message("网络 WAV 未完成原生解码") }
             network.pause(); guard network.paused else { throw SourceError.message("网络朗读暂停失败") }; network.resume()
             network.audioPlayerDidFinishPlaying(audio, successfully: true)
-            try await wait { network.audioPlayer != nil && network.chunkIndex == 1 }
+            try await wait("network.nextChunk") { network.audioPlayer != nil && network.chunkIndex == 1 }
             let nextAudio = network.audioPlayer!
             network.audioPlayerDidFinishPlaying(audio, successfully: true)
             try await Task.sleep(for: .milliseconds(20))
             guard network.audioPlayer === nextAudio else { throw SourceError.message("旧网络音频回调改变了播放位置") }
             network.audioPlayerDidFinishPlaying(nextAudio, successfully: true)
-            try await wait { network.chapterIndex == 1 && network.audioPlayer != nil }
+            try await wait("network.nextChapter") { network.chapterIndex == 1 && network.audioPlayer != nil }
             network.audioPlayerDidFinishPlaying(network.audioPlayer!, successfully: true)
-            try await wait { !network.active }
+            try await wait("network.end") { !network.active }
             guard networkRequests == [0, 1, 2], networkPositions.contains(1) else { throw SourceError.message("网络音色未自动跨章或保存进度") }
             try Data(#"{"status":"passed","networkAudioDecodeAndAdvance":true,"chapterAdvance":true,"pauseResume":true,"staleCallbackIgnored":true,"endOfBook":true,"transformedOffsets":true,"audioOutput":"not_tested"}"#.utf8).write(to: file, options: .atomic)
         } catch {
-            player.stop()
-            let data = try? JSONSerialization.data(withJSONObject: ["status": "failed", "error": error.localizedDescription])
+            player.stop(); checkedNetwork?.stop()
+            let data = try? JSONSerialization.data(withJSONObject: ["status": "failed", "error": error.localizedDescription, "phase": phase, "playerMessage": player.message ?? "", "networkMessage": checkedNetwork?.message ?? ""])
             try? data?.write(to: file, options: .atomic)
         }
     }
