@@ -66,6 +66,7 @@ enum BackupService {
             for rule in rules { try rule.validate() }
         }
         if let data = backup.files["MoyuOnline/network-voices.json"], (try JSONSerialization.jsonObject(with: data) as? [Any])?.isEmpty != true { _ = try NetworkVoiceImport.parse(data) }
+        if let data = backup.files["MoyuOnline/reading-excerpts.json"] { _ = try ReadingExcerptStore.validate(data) }
         if let data = backup.files["MoyuOnline/reading-activity.json"] { _ = try JSONDecoder().decode(ReadingActivityLedger.self, from: data) }
         if let data = backup.files["MoyuOnline/shelf-organization.json"] {
             let shelf = try JSONDecoder().decode(ShelfOrganization.self, from: data)
@@ -122,7 +123,7 @@ enum BackupService {
         }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("reader.") { UserDefaults.standard.removeObject(forKey: key) }
         for (key, value) in preferences { UserDefaults.standard.set(value, forKey: key) }
-        ReadingActivityStore.shared.reload(); DiscoveryPreferences.shared.reload()
+        ReadingActivityStore.shared.reload(); ReadingExcerptStore.shared.reload(); DiscoveryPreferences.shared.reload()
         ReaderFontStore.shared.reload()
         ReadingToolsStore.shared.reload()
         NetworkVoiceStore.shared.reload()

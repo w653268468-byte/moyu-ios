@@ -58,6 +58,7 @@ final class OnlineStore: ObservableObject {
     func reload() {
         cancelShelfRefresh()
         cacheRevision = UUID()
+        ReadingPageCache.shared.clear()
         readyChapters.removeAll(); readyOrder.removeAll()
         pauseAllDownloads()
         writer.discardPendingAndWait()

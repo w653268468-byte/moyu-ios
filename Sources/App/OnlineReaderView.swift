@@ -21,6 +21,8 @@ struct OnlineReaderView: View {
     @State private var failure: String?
     @State private var loading = true
     @State private var showContents = false
+    @State private var showExcerpts = false
+    @State private var selectionContext: ReadingSelectionContext?
     @State private var showSettings = false
     @State private var showProgress = false
     @State private var showTextTools = false
@@ -150,7 +152,7 @@ struct OnlineReaderView: View {
                     #endif
                 }
                 .onDisappear { cancelSwitch(); catalogTask?.cancel() }
-                .readingActivity(key: "online:" + novel.id, title: novel.title, chapter: novel.chapters.indices.contains(index) ? novel.chapters[index].title : "", position: "\(index)-\(resumeOffset)", paused: loading || failure != nil || showSettings || showContents || showProgress || showSourceSwitch)
+                .readingActivity(key: "online:" + novel.id, title: novel.title, chapter: novel.chapters.indices.contains(index) ? novel.chapters[index].title : "", position: "\(index)-\(resumeOffset)", paused: loading || failure != nil || showSettings || showContents || showProgress || showSourceSwitch || showExcerpts || selectionContext != nil)
                 .onChange(of: resumeOffset) { old, value in
                     let seconds = Date().timeIntervalSince(speedSampleDate), distance = value - speedSampleOffset
                     if seconds >= 5 {
@@ -163,6 +165,19 @@ struct OnlineReaderView: View {
                 .onChange(of: index) { _, value in cancelSwitch(); if speech.owner == speechKey && speech.chapterIndex != value { speech.stop() } }
                 .onChange(of: speech.chapterIndex) { _, value in if speech.active && speech.owner == speechKey && novel.chapters.indices.contains(value) { index = value } }
                 .onChange(of: showSourceSwitch) { _, shown in if shown { cancelSwitch() } }
+                .sheet(item: $selectionContext) { ReadingSelectionSheet(context: $0) }
+                .sheet(isPresented: $showExcerpts) {
+                    NavigationStack {
+                        ReadingExcerptList(bookKey: "online:" + novel.id) { entry in
+                            guard entry.origin == novel.sourceID else { throw SourceError.message("书源已变化，无法安全恢复原文位置；摘录仍保留。请切回原书源后再跳转。") }
+                            let exact = novel.chapters.firstIndex { $0.id == entry.chapterID }
+                            let matches = novel.chapters.indices.filter { BookSearchPresentation.normalized(novel.chapters[$0].title) == BookSearchPresentation.normalized(entry.chapterTitle) }
+                            guard let target = exact ?? (matches.count == 1 ? matches.first : nil) else { throw SourceError.message("目录已变化，未找到唯一的原文章节。") }
+                            pendingOffset = entry.offset; openAtEnd = false; resumeFraction = nil
+                            selectChapter(target); positionRevision = UUID(); showExcerpts = false
+                        }.toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showExcerpts = false } } }
+                    }
+                }
                 .sheet(isPresented: $showSourceSwitch) {
                     SourceSwitchView(novel: novel, chapterIndex: index, currentText: text, currentOffset: resumeOffset, onChanged: applyReplacement)
                 }
@@ -276,6 +291,13 @@ struct OnlineReaderView: View {
             Menu {
                 Button("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right") { style.fullScreen = true }
                 Button("进度跳转", systemImage: "slider.horizontal.3") { showProgress = true }
+                Button("选择正文与摘录", systemImage: "selection.pin.in.out") {
+                    guard novel.chapters.indices.contains(index), !text.isEmpty else { return }
+                    selectionContext = ReadingSelectionContext(bookKey: "online:" + novel.id, bookTitle: novel.title,
+                        chapterTitle: novel.chapters[index].title, origin: novel.sourceID, text: text,
+                        chapterID: novel.chapters[index].id, chapterIndex: index, offset: resumeOffset)
+                }.disabled(loading || text.isEmpty)
+                Button("本书摘录", systemImage: "text.quote") { showExcerpts = true }
                 Button("替换净化", systemImage: "text.badge.minus") { showTextTools = true }
                 Button(updatingCatalog ? "正在更新目录…" : "更新目录", systemImage: "arrow.clockwise") { updateCatalog() }.disabled(updatingCatalog || switching)
                 Button(speech.active && speech.owner == speechKey ? (speech.paused ? "继续听书" : "暂停听书") : "从当前位置连续听书", systemImage: "speaker.wave.2", action: startSpeech).disabled(loading || text.isEmpty)

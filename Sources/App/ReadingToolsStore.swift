@@ -55,20 +55,15 @@ import SwiftUI
     private var maps: [Int: TransformedReadingText] = [:]
     private let rules: [TextReplacementRule]
     private let conversion: String
-    init(rules: [TextReplacementRule], conversion: String) { self.rules = rules; self.conversion = conversion }
-    convenience init() { self.init(rules: ReadingToolsStore.shared.rules, conversion: UserDefaults.standard.string(forKey: "reader.characterConversion") ?? "none") }
+    private let revision: UUID
+    init(rules: [TextReplacementRule], conversion: String, revision: UUID = UUID()) { self.rules = rules; self.conversion = conversion; self.revision = revision }
+    convenience init() { self.init(rules: ReadingToolsStore.shared.rules, conversion: UserDefaults.standard.string(forKey: "reader.characterConversion") ?? "none", revision: ReadingToolsStore.shared.revision) }
     func prepare(index: Int, title: String, text: String, book: String, origin: String) async throws -> (String, String) {
-        let active = rules, mode = conversion
-        let worker = Task.detached {
-            let body = try TransformedReadingText.applying(active, to: TextPagination.readingText(text), book: book, origin: origin, conversion: mode).normalizedLines()
-            let heading = try TransformedReadingText.applying(active, to: title, book: book, origin: origin, title: true, conversion: mode)
-            return (body, heading.text)
-        }
-        let (body, heading) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        let key = ReadingTextKey(text: text, title: title, book: book, origin: origin, revision: revision, conversion: conversion)
+        let result = try await ReadingTextCache.shared.prepare(key, rules: rules)
         try Task.checkCancellation()
-        // Retain only the current chapter map; continuous listening does not need earlier chapters.
-        maps = [index: body]
-        return (heading, body.text)
+        maps = [index: result.body]
+        return (result.title, result.body.text)
     }
     func offset(chapter: Int, value: Int, original: Bool) -> Int {
         guard let map = maps[chapter] else { return value }
@@ -82,11 +77,45 @@ struct ReadingTextSnapshot: Sendable {
     let warnings: [String]
 }
 
-private struct ReadingTextKey: Equatable {
+struct ReadingTextKey: Hashable {
     let text: String
     let title: String
+    let book: String
+    let origin: String
     let revision: UUID
     let conversion: String
+}
+
+@MainActor final class ReadingTextCache {
+    static let shared = ReadingTextCache()
+    private var values: [ReadingTextKey: ReadingTextSnapshot] = [:]
+    private var order: [ReadingTextKey] = []
+    private var generation = UUID()
+    func clear() { generation = UUID(); values.removeAll(); order.removeAll() }
+    func cached(_ key: ReadingTextKey) -> ReadingTextSnapshot? { values[key] }
+    func prepare(_ key: ReadingTextKey, rules: [TextReplacementRule]) async throws -> ReadingTextSnapshot {
+        if let value = values[key] { touch(key); return value }
+        let revision = generation
+        let worker = Task.detached(priority: .userInitiated) {
+            let body = try TransformedReadingText.applying(rules, to: TextPagination.readingText(key.text), book: key.book, origin: key.origin, conversion: key.conversion).normalizedLines()
+            let title = try TransformedReadingText.applying(rules, to: key.title, book: key.book, origin: key.origin, title: true, conversion: key.conversion)
+            return ReadingTextSnapshot(body: body, title: title.text, warnings: body.warnings + title.warnings)
+        }
+        let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        try Task.checkCancellation()
+        // Keep mapped text small; very long chapters remain displayable without caching.
+        if revision == generation, key.text.utf16.count <= 100_000, result.body.text.utf16.count <= 100_000 {
+            values[key] = result; touch(key)
+            while order.count > 8 || characterCount > 400_000 { values.removeValue(forKey: order.removeFirst()) }
+        }
+        return result
+    }
+    private func touch(_ key: ReadingTextKey) { order.removeAll { $0 == key }; order.append(key) }
+    private var characterCount: Int {
+        var total = 0
+        for (key, value) in values { total += key.text.utf16.count; total += value.body.text.utf16.count }
+        return total
+    }
 }
 
 struct ReadingTextPresentation<Content: View>: View {
@@ -102,13 +131,13 @@ struct ReadingTextPresentation<Content: View>: View {
     @State private var renderID = UUID()
     @State private var bypass = false
     @State private var showRules = false
-    private var key: ReadingTextKey { ReadingTextKey(text: text, title: title, revision: tools.revision, conversion: conversion) }
+    private var key: ReadingTextKey { ReadingTextKey(text: text, title: title, book: book, origin: origin, revision: tools.revision, conversion: conversion) }
     private var enabled: [TextReplacementRule] { tools.rules.filter { $0.isEnabled } }
     var body: some View {
         Group {
             if bypass || (enabled.isEmpty && conversion == "none") {
                 content(ReadingTextSnapshot(body: TransformedReadingText(text), title: title, warnings: []))
-            } else if finishedKey == key, let snapshot {
+            } else if let snapshot = finishedKey == key ? snapshot : ReadingTextCache.shared.cached(key) {
                 if snapshot.body.text.isEmpty && !text.isEmpty {
                     ContentUnavailableView { Label("净化后正文为空", systemImage: "text.badge.minus") }
                     description: { Text("可以查看原文或调整替换规则。") }
@@ -125,17 +154,12 @@ struct ReadingTextPresentation<Content: View>: View {
         }
         .task(id: key) {
             bypass = false
-            let current = key, rules = enabled, original = text, heading = title, bookName = book, source = origin, mode = conversion
+            let current = key, rules = enabled, original = text, heading = title, mode = conversion
             guard !rules.isEmpty || mode != "none" else { return }
             do {
-                let worker = Task.detached(priority: .userInitiated) {
-                    let body = try TransformedReadingText.applying(rules, to: TextPagination.readingText(original), book: bookName, origin: source, conversion: mode).normalizedLines()
-                    let title = try TransformedReadingText.applying(rules, to: heading, book: bookName, origin: source, title: true, conversion: mode)
-                    return ReadingTextSnapshot(body: body, title: title.text, warnings: body.warnings + title.warnings)
-                }
-                let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                let result = try await ReadingTextCache.shared.prepare(current, rules: rules)
                 try Task.checkCancellation()
-                snapshot = result; finishedKey = current; renderID = UUID()
+                snapshot = result; finishedKey = current
             } catch { if !Task.isCancelled { snapshot = ReadingTextSnapshot(body: TransformedReadingText(TextPagination.readingText(original)), title: heading, warnings: [error.localizedDescription]); finishedKey = current; renderID = UUID() } }
         }
         .sheet(isPresented: $showRules) { NavigationStack { ReplacementRulesView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showRules = false } } } } }

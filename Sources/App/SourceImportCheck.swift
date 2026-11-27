@@ -110,6 +110,7 @@ private actor SearchCheckGate {
             try await ReadingToolsCheck.run(directory: root.appendingPathComponent("reading-tools-test"))
             try await HealthVoiceCheck.run(directory: root.appendingPathComponent("health-voice-test"))
             try await DiscoveryCheck.run(directory: root.appendingPathComponent("discovery-test"))
+            try ReadingExcerptStore.check(directory: root.appendingPathComponent("excerpt-test"))
             let report: [String: Any] = ["status": "passed", "sourceHealthCleanupAndSmartSearch": true, "networkVoiceImportAndCredentials": true, "chapterLookaheadAndOfflineHandoff": true, "textReplacementPersistenceImportAndMapping": true, "shelfOrganizationPersistenceAndBatchRemoval": true, "shelfRefreshPartialFailureAndStaleResult": true, "offlineDownloadResumeAndDisconnectedRead": true, "redirect": true, "partialFailure": true,
                 "pastedJSON": true, "savedAndReloaded": true, "preservedUnknownFields": true,
                 "duplicateUpdated": true, "searchCatalogContent": true, "onlineBookmarkAndNote": true,
@@ -117,6 +118,7 @@ private actor SearchCheckGate {
             var verified = report
             verified["batchSourceGroupsAndSearchPauseResume"] = true
             verified["readingHistoryAndDiscoveryPreferences"] = true
+            verified["textSelectionAndExcerptPersistence"] = true
             verified["discoveryDailyRankingsCategoriesAndCache"] = true
             try JSONSerialization.data(withJSONObject: verified, options: .prettyPrinted).write(to: reportURL, options: .atomic)
         } catch {

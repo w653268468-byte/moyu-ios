@@ -107,6 +107,9 @@ struct MoyuApp: App {
                         try? online.prepareOfflineShelfFixture(refreshable: true)
                     }
                     if ProcessInfo.processInfo.arguments.contains("--ui-prefetch-reader") {
+                        if ProcessInfo.processInfo.arguments.contains("--ui-prefetch-rules") {
+                            try? ReadingToolsStore.shared.commit([TextReplacementRule(name: "预取净化检查", pattern: "提前准备好的", replacement: "提前处理好的")])
+                        }
                         UserDefaults.standard.set("在线", forKey: "reader.shelfScope")
                         UserDefaults.standard.set(false, forKey: "reader.fullScreen")
                         try? online.prepareOfflineShelfFixture(prefetchable: true)

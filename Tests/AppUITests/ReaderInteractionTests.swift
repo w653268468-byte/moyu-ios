@@ -336,8 +336,38 @@ final class ReaderInteractionTests: XCTestCase {
         app.terminate()
     }
 
+    @MainActor func testSelectedTextExcerptAndNotePersistAndCanReturnToChapter() {
+        let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-online-shelf"]; app.launch()
+        let book = app.buttons.containing(.staticText, identifier: "离线书架测试").firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); app.buttons["阅读菜单"].tap()
+        app.buttons["选择正文与摘录"].tap()
+        XCTAssertTrue(app.textViews["excerpt.text"].waitForExistence(timeout: 5))
+        let save = app.buttons["excerpt.save"]
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: save); waitForExpectations(timeout: 5)
+        let note = app.textFields["excerpt.note"]
+        note.tap(); note.typeText("Saved thought")
+        app.buttons["excerpt.copy"].tap(); save.tap()
+        app.buttons["阅读菜单"].tap(); app.buttons["本书摘录"].tap()
+        XCTAssertTrue(app.staticTexts["Saved thought"].waitForExistence(timeout: 5))
+        app.buttons["excerpt.open"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["reader.pageText"].firstMatch.waitForExistence(timeout: 5))
+        app.terminate(); app.launch()
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); app.buttons["阅读菜单"].tap(); app.buttons["本书摘录"].tap()
+        XCTAssertTrue(app.staticTexts["Saved thought"].waitForExistence(timeout: 5))
+        app.buttons["编辑想法"].firstMatch.tap()
+        let editor = app.textViews["excerpt.editNote"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5)); editor.tap(); editor.typeText(" updated")
+        app.buttons["保存"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "updated")).firstMatch.waitForExistence(timeout: 5))
+        app.descendants(matching: .any)["excerpt.row"].firstMatch.swipeLeft(); app.buttons["删除"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["暂无摘录"].waitForExistence(timeout: 5))
+        app.terminate()
+    }
+
     @MainActor func testPreloadedChapterAvoidsAnotherLoadingPageAndDefaultsToLight() {
-        let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-prefetch-reader", "-AppleInterfaceStyle", "Dark"]; app.launch()
+        let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-prefetch-reader", "--ui-prefetch-rules", "-AppleInterfaceStyle", "Dark"]; app.launch()
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "预加载测试书")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
         let ready = app.staticTexts["prefetch.ready"]
@@ -349,6 +379,8 @@ final class ReaderInteractionTests: XCTestCase {
             expectation(for: NSPredicate(format: "label CONTAINS %@", "第\(chapter)章已预取"), evaluatedWith: page); waitForExpectations(timeout: 5)
             XCTAssertEqual(app.staticTexts["prefetch.cold"].label, "cold:1", "Preloaded chapter reopened the loading page")
             XCTAssertEqual(app.staticTexts["prefetch.layout"].label, "layout:cached", "Downloaded text must also have a prepared page layout")
+            XCTAssertTrue(page.label.contains("提前处理好的"), "Prefetched pages must include active text replacements")
+            XCTAssertFalse(app.staticTexts["正在整理正文…"].exists)
         }
         app.buttons["返回书架"].tap(); app.tabBars.buttons["设置"].tap()
         let appearance = app.descendants(matching: .any)["settings.appearance"]

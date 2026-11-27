@@ -44,7 +44,8 @@ jobs:
           echo "GAVIN_SIMULATOR_ID=$DEVICE_ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE_ID"
       - name: Cache Swift package compilation
-        uses: actions/cache@v4
+        id: swift-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             .build
@@ -65,17 +66,27 @@ jobs:
         run: |
           python3 scripts/fetch_mobi_fixtures.py
           swift test --parallel -Xcc "-I$(xcrun --show-sdk-path)/usr/include/libxml2"
+      - name: Save Swift package compilation
+        if: steps.swift-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .build
+            Vendor/QuickJS-Swift/.build
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
       - name: Live public-domain source check
         continue-on-error: true
         env:
           MOYU_LIVE_CHECK: '1'
-        run: swift test --filter LiveSourceTests -Xcc "-I$(xcrun --show-sdk-path)/usr/include/libxml2" 2>&1 | tee live-source-check.log
+        run: python3 scripts/run_live_check.py
       - name: Upload live check result
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Gavin-live-source-check
-          path: live-source-check.log
+          path: |
+            live-source-check.log
+            live-source-result.json
           if-no-files-found: warn
       - name: Build iOS Simulator
         run: >-

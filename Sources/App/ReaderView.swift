@@ -28,7 +28,7 @@ struct ReaderLoader: View {
 }
 
 private enum ReaderPanel: String, Identifiable {
-    case contents, search, settings, progress, tools
+    case contents, search, settings, progress, tools, excerpts
     var id: String { rawValue }
 }
 
@@ -42,6 +42,7 @@ struct ReaderView: View {
     @State private var resumeFraction: Double?
     @State private var navigationID = UUID()
     @State private var panel: ReaderPanel?
+    @State private var selectionContext: ReadingSelectionContext?
     @State private var search = ""
     @State private var cachedChapter = -1
     @State private var cachedSegments: [ReadingPage] = []
@@ -86,7 +87,7 @@ struct ReaderView: View {
         .modifier(ReadingAppearance())
         .navigationTitle(book.title).navigationBarTitleDisplayMode(.inline)
 
-        .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: document.chapters[current.chapter].title, position: "\(page)-\(resumeOffset)", paused: panel != nil)
+        .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: document.chapters[current.chapter].title, position: "\(page)-\(resumeOffset)", paused: panel != nil || selectionContext != nil)
         .readerChrome(hidden: style.fullScreen, paper: style.paper, dismissControls: { style.fullScreen = true }) {
             readerControls
         } bottom: {
@@ -110,6 +111,7 @@ struct ReaderView: View {
             navigationID = UUID()
         }
         .alert("听书提示", isPresented: Binding(get: { speech.message != nil }, set: { if !$0 { speech.message = nil } })) { Button("知道了") { speech.message = nil } } message: { Text(speech.message ?? "") }
+        .sheet(item: $selectionContext) { ReadingSelectionSheet(context: $0) }
         .sheet(item: $panel) { selected in
           if selected == .progress {
             ReadingProgressPicker(titles: document.chapters.map(\.title), current: current.chapter) { chapter in
@@ -124,6 +126,11 @@ struct ReaderView: View {
                     case .search: searchResults
                     case .progress: EmptyView()
                     case .tools: ReplacementRulesView()
+                    case .excerpts:
+                        ReadingExcerptList(bookKey: "local:" + book.id.uuidString) { entry in
+                            guard document.chapters.indices.contains(entry.chapterIndex) else { throw SourceError.message("这本书的目录已变化，无法确定原文位置。") }
+                            chapterJump(entry.chapterIndex); resumeOffset = entry.offset; panel = nil
+                        }
                     }
                 }.toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { panel = nil } } }
             }
@@ -161,6 +168,12 @@ struct ReaderView: View {
                 Button("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right") { style.fullScreen = true }
                 Button(speech.active && speech.owner == speechKey ? (speech.paused ? "继续听书" : "暂停听书") : "从当前位置连续听书", systemImage: "speaker.wave.2", action: startSpeech)
                 if speech.active { Button("停止朗读", systemImage: "stop.circle") { speech.stop() } }
+                Button("选择正文与摘录", systemImage: "selection.pin.in.out") {
+                    selectionContext = ReadingSelectionContext(bookKey: "local:" + book.id.uuidString, bookTitle: book.title,
+                        chapterTitle: document.chapters[current.chapter].title, origin: book.id.uuidString, text: chapterText,
+                        chapterID: nil, chapterIndex: current.chapter, offset: resumeOffset)
+                }
+                Button("本书摘录", systemImage: "text.quote") { panel = .excerpts }
                 Button("搜索正文", systemImage: "magnifyingglass") { panel = .search }
                 Button("替换净化", systemImage: "text.badge.minus") { panel = .tools }
                 Button("进度跳转", systemImage: "slider.horizontal.3") { panel = .progress }
