@@ -159,6 +159,9 @@ private struct SelectableReadingText: UIViewRepresentable {
     let text: String, offset: Int
     @Binding var selection: NSRange
     private var style = ReadingStyle()
+    init(text: String, offset: Int, selection: Binding<NSRange>) {
+        self.text = text; self.offset = offset; self._selection = selection
+    }
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: SelectableReadingText
         init(_ parent: SelectableReadingText) { self.parent = parent }
