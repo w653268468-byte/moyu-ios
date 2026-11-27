@@ -54,6 +54,7 @@ struct PagedReadingView: View {
     let previousChapter: () -> Void
     let nextChapter: () -> Void
     let toggleChrome: () -> Void
+    let viewportChanged: (CGSize) -> Void
     private var style = ReadingStyle()
     @State private var pages: [NSRange] = []
     @State private var attributed = NSAttributedString(string: "")
@@ -63,11 +64,12 @@ struct PagedReadingView: View {
     @State private var forward = true
     @State private var layoutID = UUID()
     @State private var paginatedText: String?
+    @State private var reusedLayout = false
 
     init(text: String, title: String, resumeOffset: Int, onOffset: @escaping (Int) -> Void,
-         previousChapter: @escaping () -> Void, nextChapter: @escaping () -> Void, toggleChrome: @escaping () -> Void) {
+         previousChapter: @escaping () -> Void, nextChapter: @escaping () -> Void, toggleChrome: @escaping () -> Void, viewportChanged: @escaping (CGSize) -> Void = { _ in }) {
         self.text = text; self.title = title; self.resumeOffset = resumeOffset; self.onOffset = onOffset
-        self.previousChapter = previousChapter; self.nextChapter = nextChapter; self.toggleChrome = toggleChrome
+        self.previousChapter = previousChapter; self.nextChapter = nextChapter; self.toggleChrome = toggleChrome; self.viewportChanged = viewportChanged
     }
 
     var body: some View {
@@ -114,6 +116,13 @@ struct PagedReadingView: View {
                         guard abs(value.translation.width) > abs(value.translation.height) else { return }
                         move(value.translation.width < 0 ? 1 : -1)
                     }, including: style.pageAnimation == "curl" ? .none : .all)
+                .overlay(alignment: .topTrailing) {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("--ui-prefetch-reader") {
+                        Text(reusedLayout ? "layout:cached" : "layout:cold").font(.caption2).accessibilityIdentifier("prefetch.layout").allowsHitTesting(false)
+                    }
+                    #endif
+                }
                 .contentShape(Rectangle())
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).exclusively(before: SpatialTapGesture()).onEnded { value in
                     switch value {
@@ -127,6 +136,8 @@ struct PagedReadingView: View {
                         }
                     }
                 })
+                .onAppear { viewportChanged(geometry.size) }
+                .onChange(of: geometry.size) { _, size in viewportChanged(size) }
                 .task(id: PaginationInput(text: text, settings: "\(width)-\(height)-\(title)-\(style.fontSize)-\(style.fontFamily)-\(style.bold)-\(style.letterSpacing)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.indent)-\(style.paperName)")) {
                     await repaginate(size: CGSize(width: width, height: height))
                 }
@@ -136,19 +147,10 @@ struct PagedReadingView: View {
     @MainActor private func repaginate(size: CGSize) async {
         let offset = (paginatedText == text ? anchor : nil) ?? max(0, resumeOffset)
         do {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = style.lineSpacing
-            paragraph.paragraphSpacing = style.paragraphSpacing
-            paragraph.firstLineHeadIndent = style.indent ? style.fontSize * 2 : 0
-            paragraph.lineBreakMode = .byWordWrapping
-            let font = CTFontCreateWithName(style.uiFont.fontName as CFString, style.fontSize, nil)
-            let value = NSAttributedString(string: TextPagination.readingText(text), attributes: [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): UIColor(style.paper.ink).cgColor,
-                .paragraphStyle: paragraph, .kern: style.letterSpacing
-            ])
-            let layout = try await Task.detached(priority: .userInitiated) { try TextPagination.ranges(value, size: size) }.value
+            let prepared = try await ReadingPageCache.shared.layout(text: text, size: size, style: style)
+            let value = prepared.text, layout = prepared.ranges
             try Task.checkCancellation()
+            reusedLayout = prepared.reused
             attributed = value; pages = layout; layoutID = UUID(); paginatedText = text
             page = layout.lastIndex(where: { $0.location <= offset }) ?? 0
             failure = nil

@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             content_type = "application/json; charset=utf-8"
             body = json.dumps([{"id": 991, "name": "Import rule", "pattern": "AD_TEXT", "replacement": "", "isRegex": False}, {"name": "Invalid rule", "pattern": "(", "isRegex": True}]).encode()
-        elif self.path in ("/prefetch-origin/2", "/prefetch-origin/3"):
+        elif self.path in tuple(f"/prefetch-origin/{n}" for n in range(2, 9)):
             time.sleep(0.5)
             self.send_response(200)
             body = ("<div id='content'>第" + self.path[-1] + "章已预取。" + "提前准备好的章节正文。" * 80 + "</div>").encode()

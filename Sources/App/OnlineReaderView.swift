@@ -8,6 +8,9 @@ struct OnlineReaderView: View {
     @State private var text = ""
     @State private var loadedChapterKey: String?
     @AppStorage("reader.prefetch.mode") private var prefetchMode = "auto"
+    @ObservedObject private var readingTools = ReadingToolsStore.shared
+    @AppStorage("reader.characterConversion") private var characterConversion = "none"
+    @State private var readingViewport = CGSize.zero
     @State private var charactersPerMinute = 600.0
     @State private var speedSampleDate = Date()
     @State private var speedSampleOffset = 0
@@ -76,7 +79,7 @@ struct OnlineReaderView: View {
                         onOffset: { guard index == readingIndex else { return }; let original = rendered.body.originalOffset($0); resumeOffset = original; online.position(novel, index: index, textOffset: original) },
                         previousChapter: { if index > 0 { openAtEnd = true; selectChapter(index - 1) } },
                         nextChapter: { if index + 1 < novel.chapters.count { selectChapter(index + 1) } },
-                        toggleChrome: { style.fullScreen.toggle() }).id("\(index)-\(positionRevision)")
+                        toggleChrome: { style.fullScreen.toggle() }, viewportChanged: { readingViewport = $0 }).id("\(index)-\(positionRevision)")
                 } else {
                     ScrollReadingView(text: rendered.body.text, resumeOffset: rendered.body.displayOffset(resumeOffset), resumeFraction: resumeFraction,
                         onPosition: { offset, fraction in
@@ -96,10 +99,10 @@ struct OnlineReaderView: View {
                 .navigationTitle(novel.title).navigationBarTitleDisplayMode(.inline)
 
                 .readerChrome(hidden: style.fullScreen, paper: style.paper, dismissControls: { style.fullScreen = true }) {
-            readerControls
-        } bottom: {
-            chapterControls
-        }
+                    readerControls
+                } bottom: {
+                    chapterControls
+                }
                 .task(id: "\(novel.sourceID)-\(index)-\(retry)-\(positionRevision)") {
                     guard novel.chapters.indices.contains(index) else { loading = false; return }
                     if speech.owner == speechKey && speech.chapterIndex != index { speech.stop() }
@@ -126,9 +129,15 @@ struct OnlineReaderView: View {
                         if style.autoChangeSource { startSwitch() }
                     }
                 }
-                .task(id: "\(novel.sourceID)-\(index)-\(loading)-" + upcomingChapters.map(\.id).joined(separator: "|")) {
+                .task(id: prefetchKey) {
                     guard !loading, failure == nil else { return }
-                    await online.preloadChapters(upcomingChapters, sourceID: novel.sourceID, protecting: novel.chapters.indices.contains(index) ? novel.chapters[index] : nil)
+                    await online.preloadChapters(upcomingChapters, sourceID: novel.sourceID, protecting: novel.chapters.indices.contains(index) ? novel.chapters[index] : nil) { chapter, original in
+                        guard style.paged, readingViewport.width > 40, !Task.isCancelled else { return }
+                        let presenter = SpeechTextPresentation()
+                        guard let (heading, body) = try? await presenter.prepare(index: 0, title: chapter.title, text: original, book: novel.title, origin: novel.sourceID), !Task.isCancelled else { return }
+                        let size = ReadingPageCache.pageSize(viewport: readingViewport, text: body, title: heading, style: style)
+                        _ = try? await ReadingPageCache.shared.layout(text: body, size: size, style: style)
+                    }
                     #if DEBUG
                     if !Task.isCancelled { preloadedCount = upcomingChapters.filter { online.readyChapter($0, sourceID: novel.sourceID) != nil }.count }
                     #endif
@@ -218,6 +227,11 @@ struct OnlineReaderView: View {
                     }
                 }
         }
+    }
+    private var prefetchKey: String {
+        let typography = "\(style.fontSize)-\(style.fontFamily)-\(style.bold)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.letterSpacing)-\(style.indent)"
+        let viewport = "\(readingViewport)-\(style.horizontalMargin)-\(style.verticalMargin)-\(style.showChapterTitle)-\(style.paperName)-\(style.paged)"
+        return "\(novel.sourceID)-\(index)-\(loading)-\(typography)-\(viewport)-\(readingTools.revision)-\(characterConversion)-" + upcomingChapters.map(\.id).joined(separator: "|")
     }
     private var upcomingChapters: [OnlineChapter] {
         guard novel.chapters.indices.contains(index) else { return [] }

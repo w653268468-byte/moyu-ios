@@ -338,12 +338,15 @@ final class ReaderInteractionTests: XCTestCase {
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "预加载测试书")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
         let ready = app.staticTexts["prefetch.ready"]
-        expectation(for: NSPredicate(format: "label == %@", "ready:2"), evaluatedWith: ready); waitForExpectations(timeout: 15)
+        expectation(for: NSPredicate(format: "label MATCHES %@", "ready:[3-6]"), evaluatedWith: ready); waitForExpectations(timeout: 20)
         XCTAssertEqual(app.staticTexts["prefetch.cold"].label, "cold:1")
-        app.buttons["下一章"].tap()
         let page = app.descendants(matching: .any)["reader.pageText"]
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "第2章已预取"), evaluatedWith: page); waitForExpectations(timeout: 5)
-        XCTAssertEqual(app.staticTexts["prefetch.cold"].label, "cold:1", "Preloaded chapter reopened the loading page")
+        for chapter in 2...4 {
+            app.buttons["下一章"].tap()
+            expectation(for: NSPredicate(format: "label CONTAINS %@", "第\(chapter)章已预取"), evaluatedWith: page); waitForExpectations(timeout: 5)
+            XCTAssertEqual(app.staticTexts["prefetch.cold"].label, "cold:1", "Preloaded chapter reopened the loading page")
+            XCTAssertEqual(app.staticTexts["prefetch.layout"].label, "layout:cached", "Downloaded text must also have a prepared page layout")
+        }
         app.buttons["返回书架"].tap(); app.tabBars.buttons["设置"].tap()
         let appearance = app.descendants(matching: .any)["settings.appearance"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))

@@ -333,7 +333,7 @@ final class OnlineStore: ObservableObject {
             readyChapters.removeValue(forKey: readyOrder.removeFirst())
         }
     }
-    func preloadChapters(_ chapters: [OnlineChapter], sourceID: String, protecting current: OnlineChapter? = nil) async {
+    func preloadChapters(_ chapters: [OnlineChapter], sourceID: String, protecting current: OnlineChapter? = nil, prepared: (@MainActor (OnlineChapter, String) async -> Void)? = nil) async {
         var protected = Set(novels.filter { downloads[downloadKey($0)] != nil }.flatMap { book in book.chapters.map { cacheURL($0, sourceID: book.sourceID).lastPathComponent } })
         if let current { protected.insert(cacheURL(current, sourceID: sourceID).lastPathComponent) }
         let protection = protected, budget = min(500, max(50, UserDefaults.standard.integer(forKey: "reader.prefetch.budgetMB") == 0 ? 100 : UserDefaults.standard.integer(forKey: "reader.prefetch.budgetMB"))) * 1024 * 1024
@@ -342,7 +342,9 @@ final class OnlineStore: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             let worker = await self.client.isolatedWorker()
             do {
-                _ = try await self.chapter(chapter, sourceID: sourceID, requestClient: worker)
+                let text = try await self.chapter(chapter, sourceID: sourceID, requestClient: worker)
+                try Task.checkCancellation()
+                await prepared?(chapter, text)
                 try Task.checkCancellation()
                 let file = await self.cacheURL(chapter, sourceID: sourceID)
                 try await self.automaticCache.register(file, budgetBytes: budget, protected: protection)
@@ -450,13 +452,13 @@ final class OnlineStore: ObservableObject {
             try addSources(SourceImport.parse(Data(source.replacingOccurrences(of: "http://127.0.0.1:18765/catalog-refresh-origin", with: origin.absoluteString).utf8)).sources)
         }
         var book = OnlineNovel(title: prefetchable ? "预加载测试书" : refreshable ? "目录更新测试书" : "离线书架测试", author: "Gavin", url: origin.appendingPathComponent("book"), sourceID: origin.absoluteString)
-        book.chapters = (1...3).map { OnlineChapter(title: "第\($0)章 测试", url: origin.appendingPathComponent(String($0))) }
+        book.chapters = (1...(prefetchable ? 8 : 3)).map { OnlineChapter(title: "第\($0)章 测试", url: origin.appendingPathComponent(String($0))) }
         try keep(book)
         for (index, chapter) in book.chapters.enumerated() {
             if prefetchable && index > 0 { try? FileManager.default.removeItem(at: cacheURL(chapter, sourceID: book.sourceID)); continue }
             try ("第\(index + 1)章 测试\n" + String(repeating: "没有网络也能阅读已经下载的章节。", count: 50)).write(to: cacheURL(chapter, sourceID: book.sourceID), atomically: true, encoding: .utf8)
         }
-        downloads[downloadKey(book)] = OfflineDownloadState(phase: prefetchable ? .paused : .completed, completed: prefetchable ? 1 : 3, total: 3, message: prefetchable ? "等待预取" : "全书已下载，可离线阅读")
+        downloads[downloadKey(book)] = OfflineDownloadState(phase: prefetchable ? .paused : .completed, completed: prefetchable ? 1 : 3, total: book.chapters.count, message: prefetchable ? "等待预取" : "全书已下载，可离线阅读")
         persistDownloads(); try flushProgress()
     }
     #endif
