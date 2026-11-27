@@ -25,19 +25,22 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                 GeometryReader { geometry in
                     let safe = ReaderViewport.safeInsets
                     VStack(spacing: 0) {
+                      if !hidden {
                         top()
                             .padding(.leading, max(geometry.safeAreaInsets.leading, safe.left))
                             .padding(.trailing, max(geometry.safeAreaInsets.trailing, safe.right))
                             .padding(.top, max(geometry.safeAreaInsets.top, safe.top))
                             .background(paper.background.opacity(0.98))
                             .overlay(alignment: .bottom) { Rectangle().fill(paper.ink.opacity(0.08)).frame(height: 0.5) }
-                            .offset(y: hidden && !reduceMotion ? -18 : 0)
+                            .transition(reduceMotion ? .identity : .move(edge: .top).combined(with: .opacity))
+                      }
                         Spacer(minLength: 0)
+                      if !hidden {
                         VStack(spacing: 0) {
                             bottom()
                             Button(action: dismissControls) {
                                 Label("收起控制栏", systemImage: "chevron.down")
-                                    .font(.caption).padding(.horizontal, 16).frame(minHeight: 36)
+                                    .font(.caption).padding(.horizontal, 16).frame(minHeight: 44)
                             }.accessibilityIdentifier("reader.hideControls")
                         }
                         .padding(.leading, max(geometry.safeAreaInsets.leading, safe.left))
@@ -45,10 +48,10 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                         .padding(.bottom, max(geometry.safeAreaInsets.bottom, safe.bottom))
                         .background(paper.background.opacity(0.98))
                         .overlay(alignment: .top) { Rectangle().fill(paper.ink.opacity(0.08)).frame(height: 0.5) }
-                        .offset(y: hidden && !reduceMotion ? 18 : 0)
+                        .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+                      }
                     }
                     .foregroundStyle(paper.ink)
-                    .opacity(hidden ? 0 : 1)
                     .allowsHitTesting(!hidden)
                     .accessibilityHidden(hidden)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hidden)

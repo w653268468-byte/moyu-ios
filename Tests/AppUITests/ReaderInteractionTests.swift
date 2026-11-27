@@ -127,6 +127,9 @@ final class ReaderInteractionTests: XCTestCase {
             XCTAssertEqual(indicator.label, pageBeforeControls)
             XCTAssertEqual(text.label, textBeforeControls)
             XCTAssertEqual(canvas.frame, canvasBeforeControls)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94)).tap()
+            expectation(for: NSPredicate(format: "label BEGINSWITH %@", "6 / "), evaluatedWith: indicator)
+            waitForExpectations(timeout: 5)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7)
             XCTAssertTrue(app.buttons["返回书架"].waitForExistence(timeout: 5))
             for _ in 0..<2 {
@@ -340,7 +343,7 @@ final class ReaderInteractionTests: XCTestCase {
         let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-online-shelf"]; app.launch()
         let book = app.buttons.containing(.staticText, identifier: "离线书架测试").firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
-        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); app.buttons["阅读菜单"].tap()
+        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); tapMenu(app.buttons["阅读菜单"])
         app.buttons["选择正文与摘录"].tap()
         XCTAssertTrue(app.textViews["excerpt.text"].waitForExistence(timeout: 5))
         let save = app.buttons["excerpt.save"]
@@ -348,13 +351,13 @@ final class ReaderInteractionTests: XCTestCase {
         let note = app.textFields["excerpt.note"]
         note.tap(); note.typeText("Saved thought")
         app.buttons["excerpt.copy"].tap(); save.tap()
-        app.buttons["阅读菜单"].tap(); app.buttons["本书摘录"].tap()
+        tapMenu(app.buttons["阅读菜单"]); app.buttons["本书摘录"].tap()
         XCTAssertTrue(app.staticTexts["Saved thought"].waitForExistence(timeout: 5))
         app.buttons["excerpt.open"].firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any)["reader.pageText"].firstMatch.waitForExistence(timeout: 5))
         app.terminate(); app.launch()
         XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
-        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); app.buttons["阅读菜单"].tap(); app.buttons["本书摘录"].tap()
+        XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); tapMenu(app.buttons["阅读菜单"]); app.buttons["本书摘录"].tap()
         XCTAssertTrue(app.staticTexts["Saved thought"].waitForExistence(timeout: 5))
         app.buttons["编辑想法"].firstMatch.tap()
         let editor = app.textViews["excerpt.editNote"]
