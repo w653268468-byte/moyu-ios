@@ -77,30 +77,19 @@ private struct EPUBReaderView: View {
                 onProgress: { if chapter == readingChapter { save($0) } }, onNavigate: navigate, onBoundary: { jump(chapter + $0, atEnd: $0 < 0) },
                 toggleChrome: { style.fullScreen.toggle() }, onError: { webError = $0 })
                 .id(chapter)
-            if !style.fullScreen {
-                HStack {
-                    Button("上一页", systemImage: "chevron.left") { direction = -1; command += 1 }
-                    Spacer()
-                    Button { showProgress = true } label: {
-                        Text("\(chapter + 1)/\(publication.chapters.count) 节 · 跳转").font(.caption).monospacedDigit()
-                    }.accessibilityIdentifier("reader.progress")
-                    Spacer()
-                    Button("下一页", systemImage: "chevron.right") { direction = 1; command += 1 }
-                }.padding(.horizontal).frame(minHeight: 44)
-            }
+                .padding(.top, ReaderViewport.safeInsets.top)
+                .padding(.bottom, ReaderViewport.safeInsets.bottom)
+
         }.background(style.paper.background)
             .modifier(ReadingAppearance())
             .navigationTitle(book.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar(style.fullScreen ? .hidden : .visible, for: .navigationBar).statusBarHidden(style.fullScreen)
-            .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: "第\(chapter + 1)章", position: "\(chapter)-\(fraction)", paused: contents || preferences || showProgress)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "chevron.down") }.accessibilityLabel("返回书架") }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Toggle(isOn: $originalStyles) { Image(systemName: originalStyles ? "doc.richtext" : "textformat") }.accessibilityLabel("保留原书样式")
-                    Button { contents = true } label: { Image(systemName: "list.bullet") }.accessibilityLabel("EPUB 目录")
-                    Button { preferences = true } label: { Image(systemName: "textformat.size") }.accessibilityLabel("阅读设置")
-                }
+            .preferredColorScheme(style.paper.isDark ? .dark : .light)
+            .readerChrome(hidden: style.fullScreen, paper: style.paper, dismissControls: { style.fullScreen = true }) {
+                readerControls
+            } bottom: {
+                chapterControls
             }
+            .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: "第\(chapter + 1)章", position: "\(chapter)-\(fraction)", paused: contents || preferences || showProgress)
             .sheet(isPresented: $contents) {
                 NavigationStack {
                     List(ChapterOrder.indices(count: publication.navigation.count, descending: contentsDescending), id: \.self) { index in
@@ -120,6 +109,26 @@ private struct EPUBReaderView: View {
                 }
             }
             .sheet(isPresented: $preferences) { NavigationStack { ReadingPreferences().toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { preferences = false } } } } }
+    }
+    private var readerControls: some View {
+        HStack(spacing: 0) {
+            Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }.accessibilityLabel("返回书架")
+            Text(book.title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: $originalStyles) { Image(systemName: originalStyles ? "doc.richtext" : "textformat").frame(width: 44, height: 44) }.toggleStyle(.button).accessibilityLabel("保留原书样式")
+            Button { contents = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 44) }.accessibilityLabel("EPUB 目录")
+            Button { preferences = true } label: { Image(systemName: "textformat.size").frame(width: 44, height: 44) }.accessibilityLabel("阅读设置")
+        }.padding(.horizontal, 8)
+    }
+    private var chapterControls: some View {
+        HStack {
+                    Button("上一页", systemImage: "chevron.left") { direction = -1; command += 1 }
+                    Spacer()
+                    Button { showProgress = true } label: {
+                        Text("\(chapter + 1)/\(publication.chapters.count) 节 · 跳转").font(.caption).monospacedDigit()
+                    }.accessibilityIdentifier("reader.progress")
+                    Spacer()
+                    Button("下一页", systemImage: "chevron.right") { direction = 1; command += 1 }
+                }.padding(.horizontal).frame(minHeight: 44)
     }
     private func save(_ value: Double) {
         fraction = min(1, max(0, value))

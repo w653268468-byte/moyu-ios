@@ -108,6 +108,22 @@ final class ReaderInteractionTests: XCTestCase {
                 expectation(for: expected, evaluatedWith: indicator)
                 waitForExpectations(timeout: 5)
             }
+            let pageBeforeControls = indicator.label
+            let textBeforeControls = text.label
+            let canvasBeforeControls = canvas.frame
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7)
+            XCTAssertTrue(app.buttons["返回书架"].waitForExistence(timeout: 5))
+            XCTAssertEqual(indicator.label, pageBeforeControls, "Opening controls must not repaginate")
+            XCTAssertEqual(text.label, textBeforeControls, "Opening controls must preserve the visible text")
+            XCTAssertEqual(canvas.frame, canvasBeforeControls, "The paper must remain full screen with controls visible")
+            let hideControls = app.buttons["reader.hideControls"]
+            XCTAssertTrue(hideControls.waitForExistence(timeout: 5))
+            hideControls.tap()
+            expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: hideControls)
+            waitForExpectations(timeout: 5)
+            XCTAssertEqual(indicator.label, pageBeforeControls)
+            XCTAssertEqual(text.label, textBeforeControls)
+            XCTAssertEqual(canvas.frame, canvasBeforeControls)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7)
             XCTAssertTrue(app.buttons["返回书架"].waitForExistence(timeout: 5))
             for _ in 0..<2 {

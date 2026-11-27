@@ -88,28 +88,18 @@ struct OnlineReaderView: View {
                 }
                   }
                 }
-                if !style.fullScreen { HStack {
-                    Button { selectChapter(index - 1) } label: { Label("上一章", systemImage: "chevron.left").frame(minHeight: 44) }
-                        .disabled(index <= 0)
-                    Spacer()
-                    Button { showProgress = true } label: {
-                        Text("\(novel.chapters.isEmpty ? 0 : index + 1) / \(novel.chapters.count) · 跳转")
-                            .font(.caption).monospacedDigit().frame(minHeight: 44)
-                    }.accessibilityIdentifier("reader.progress")
-                    Spacer()
-                    Button { selectChapter(index + 1) } label: { Label("下一章", systemImage: "chevron.right").frame(minHeight: 44) }
-                        .disabled(index >= novel.chapters.count - 1)
-                }.font(.subheadline).padding(.horizontal, 18) }
-            }.ignoresSafeArea(.container, edges: style.fullScreen && style.paged ? .all : [])
+
+            }
                 .background(style.paper.background).foregroundStyle(style.paper.ink)
                 .preferredColorScheme(style.paper.isDark ? .dark : .light)
                 .modifier(ReadingAppearance())
                 .navigationTitle(novel.title).navigationBarTitleDisplayMode(.inline)
-                .toolbar(.hidden, for: .navigationBar)
-                .statusBarHidden(style.fullScreen)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if !style.fullScreen { readerControls }
-                }
+
+                .readerChrome(hidden: style.fullScreen, paper: style.paper, dismissControls: { style.fullScreen = true }) {
+            readerControls
+        } bottom: {
+            chapterControls
+        }
                 .task(id: "\(novel.sourceID)-\(index)-\(retry)-\(positionRevision)") {
                     guard novel.chapters.indices.contains(index) else { loading = false; return }
                     if speech.owner == speechKey && speech.chapterIndex != index { speech.stop() }
@@ -248,6 +238,21 @@ struct OnlineReaderView: View {
         index = target
         if let ready = online.readyChapter(novel.chapters[target], sourceID: novel.sourceID) { installChapter(ready, at: target) }
     }
+    private var chapterControls: some View {
+        HStack {
+                    Button { selectChapter(index - 1) } label: { Label("上一章", systemImage: "chevron.left").frame(minHeight: 44) }
+                        .disabled(index <= 0)
+                    Spacer()
+                    Button { showProgress = true } label: {
+                        Text("\(novel.chapters.isEmpty ? 0 : index + 1) / \(novel.chapters.count) · 跳转")
+                            .font(.caption).monospacedDigit().frame(minHeight: 44)
+                    }.accessibilityIdentifier("reader.progress")
+                    Spacer()
+                    Button { selectChapter(index + 1) } label: { Label("下一章", systemImage: "chevron.right").frame(minHeight: 44) }
+                        .disabled(index >= novel.chapters.count - 1)
+                }.font(.subheadline).padding(.horizontal, 18)
+    }
+
     private var readerControls: some View {
         HStack(spacing: 0) {
             Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }.accessibilityLabel("返回书架")

@@ -95,7 +95,8 @@ struct ScrollReadingView: UIViewRepresentable {
     func updateUIView(_ uiView: UITextView, context: Context) {
         guard let view = uiView as? PositionedTextView else { return }
         context.coordinator.parent = self
-        let key = "\(text.hashValue)-\(style.fontSize)-\(style.fontFamily)-\(style.bold)-\(style.letterSpacing)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.horizontalMargin)-\(style.verticalMargin)-\(style.indent)-\(style.paperName)"
+        let safe = ReaderViewport.safeInsets
+        let key = "\(safe.top)-\(safe.bottom)-\(safe.left)-\(safe.right)-\(text.hashValue)-\(style.fontSize)-\(style.fontFamily)-\(style.bold)-\(style.letterSpacing)-\(style.lineSpacing)-\(style.paragraphSpacing)-\(style.horizontalMargin)-\(style.verticalMargin)-\(style.indent)-\(style.paperName)"
         guard context.coordinator.revision != key else { return }
         view.restoring = true
         let position: (Int, Double?) = context.coordinator.revision.isEmpty ? (resumeOffset, resumeFraction) : (view.position().0, view.position().1)
@@ -105,7 +106,7 @@ struct ScrollReadingView: UIViewRepresentable {
         paragraph.paragraphSpacing = style.paragraphSpacing
         paragraph.firstLineHeadIndent = style.indent ? style.fontSize * 2 : 0
         view.attributedText = NSAttributedString(string: TextPagination.readingText(text), attributes: [.font: style.uiFont, .foregroundColor: UIColor(style.paper.ink), .paragraphStyle: paragraph, .kern: style.letterSpacing])
-        view.textContainerInset = UIEdgeInsets(top: style.verticalMargin, left: style.horizontalMargin, bottom: style.verticalMargin, right: style.horizontalMargin)
+        view.textContainerInset = UIEdgeInsets(top: style.verticalMargin + safe.top, left: style.horizontalMargin + safe.left, bottom: style.verticalMargin + safe.bottom, right: style.horizontalMargin + safe.right)
         view.pending = (position.0, position.1)
         view.restoring = false
         view.setNeedsLayout()

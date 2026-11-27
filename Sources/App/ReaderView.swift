@@ -78,35 +78,19 @@ struct ReaderView: View {
                     .id("\(current.chapter)-\(navigationID)")
             }
             }
-            if !style.fullScreen {
-                HStack {
-                    Button {
-                        chapterJump(current.chapter - 1, atEnd: true)
-                    } label: { Label("上一章", systemImage: "chevron.left").frame(minHeight: 44) }
-                        .disabled(current.chapter == 0)
-                    Spacer()
-                    Button { panel = .progress } label: {
-                        Text("\(current.chapter + 1) / \(document.chapters.count) 章 · 跳转")
-                            .font(.caption).monospacedDigit().frame(minHeight: 44)
-                    }.accessibilityIdentifier("reader.progress")
-                    Spacer()
-                    Button {
-                        chapterJump(current.chapter + 1)
-                    } label: { Label("下一章", systemImage: "chevron.right").frame(minHeight: 44) }
-                        .disabled(current.chapter == document.chapters.count - 1)
-                }.font(.subheadline).padding(.horizontal, 16)
-            }
+
         }
-        .ignoresSafeArea(.container, edges: style.fullScreen && style.paged ? .all : [])
+
         .background(style.paper.background).foregroundStyle(style.paper.ink)
         .preferredColorScheme(style.paper.isDark ? .dark : .light)
         .modifier(ReadingAppearance())
         .navigationTitle(book.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden(style.fullScreen)
+
         .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: document.chapters[current.chapter].title, position: "\(page)-\(resumeOffset)", paused: panel != nil)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !style.fullScreen { readerControls }
+        .readerChrome(hidden: style.fullScreen, paper: style.paper, dismissControls: { style.fullScreen = true }) {
+            readerControls
+        } bottom: {
+            chapterControls
         }
         .onAppear {
             page = min(max(0, liveBook.page), document.pages.count - 1)
@@ -145,6 +129,25 @@ struct ReaderView: View {
             }
           }
         }
+    }
+
+    private var chapterControls: some View {
+        HStack {
+                    Button {
+                        chapterJump(current.chapter - 1, atEnd: true)
+                    } label: { Label("上一章", systemImage: "chevron.left").frame(minHeight: 44) }
+                        .disabled(current.chapter == 0)
+                    Spacer()
+                    Button { panel = .progress } label: {
+                        Text("\(current.chapter + 1) / \(document.chapters.count) 章 · 跳转")
+                            .font(.caption).monospacedDigit().frame(minHeight: 44)
+                    }.accessibilityIdentifier("reader.progress")
+                    Spacer()
+                    Button {
+                        chapterJump(current.chapter + 1)
+                    } label: { Label("下一章", systemImage: "chevron.right").frame(minHeight: 44) }
+                        .disabled(current.chapter == document.chapters.count - 1)
+                }.font(.subheadline).padding(.horizontal, 16)
     }
 
     private var readerControls: some View {
