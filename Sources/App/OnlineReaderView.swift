@@ -221,6 +221,9 @@ struct OnlineReaderView: View {
                                     }.swipeActions { Button("删除", role: .destructive) { do { try online.removeMark(mark.id, in: novel) } catch { failure = error.localizedDescription } } }
                                 }
                               }
+                            }.task(id: "\(contentsTab)-\(contentsDescending)") {
+                                guard contentsTab == "目录", chapterFilter.isEmpty else { return }
+                                await Task.yield(); proxy.scrollTo(index, anchor: .center)
                             }.safeAreaInset(edge: .top, spacing: 0) {
                                 VStack(spacing: 8) {
                                     Picker("目录与书签", selection: $contentsTab) { Text("目录").tag("目录"); Text("书签 · \(marks.count)").tag("书签") }.pickerStyle(.segmented)
@@ -286,7 +289,7 @@ struct OnlineReaderView: View {
         HStack(spacing: 0) {
             Button { dismiss() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }.accessibilityLabel("返回书架")
             Text(novel.title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Button { showContents = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 44) }.accessibilityLabel("章节目录")
+            Button { contentsTab = "目录"; chapterFilter = ""; showContents = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 44) }.accessibilityLabel("章节目录")
             Button { showSettings = true } label: { Image(systemName: "textformat.size").frame(width: 44, height: 44) }.accessibilityLabel("阅读设置")
             Menu {
                 Button("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right") { style.fullScreen = true }

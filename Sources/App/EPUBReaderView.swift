@@ -94,13 +94,20 @@ private struct EPUBReaderView: View {
             .readingActivity(key: "local:" + book.id.uuidString, title: book.title, chapter: "第\(chapter + 1)章", position: "\(chapter)-\(fraction)", paused: contents || preferences || showProgress)
             .sheet(isPresented: $contents) {
                 NavigationStack {
+                    ScrollViewReader { proxy in
                     List(ChapterOrder.indices(count: publication.navigation.count, descending: contentsDescending), id: \.self) { index in
                         let item = publication.navigation[index]
-                        Button(item.title) { jump(item.chapter, fragment: item.fragment); contents = false }
+                        Button { jump(item.chapter, fragment: item.fragment); contents = false } label: {
+                            HStack { Text(item.title); Spacer(); if item.chapter == chapter { Image(systemName: "checkmark").accessibilityLabel("当前章节") } }
+                        }.id(index)
+                    }.task(id: contentsDescending) {
+                        await Task.yield()
+                        if let target = publication.navigation.firstIndex(where: { $0.chapter == chapter }) { proxy.scrollTo(target, anchor: .center) }
                     }.safeAreaInset(edge: .top, spacing: 0) {
                         ChapterOrderPicker(descending: $contentsDescending).padding(12).background(.bar)
                     }.navigationTitle("EPUB 目录")
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { contents = false } } }
+                    }
                 }
             }
             .sheet(isPresented: $showProgress) {
@@ -175,8 +182,8 @@ private struct EPUBWebPage: UIViewRepresentable {
         let web = OfflineEPUBWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator; web.scrollView.delegate = context.coordinator
         web.isOpaque = false; web.backgroundColor = UIColor(style.paper.background)
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap))
-        tap.numberOfTapsRequired = 2; web.addGestureRecognizer(tap)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.numberOfTapsRequired = 1; web.addGestureRecognizer(tap)
         context.coordinator.web = web
         web.onResize = { [weak coordinator = context.coordinator] in
             guard let coordinator, coordinator.ready else { return }
@@ -220,7 +227,12 @@ private struct EPUBWebPage: UIViewRepresentable {
         var visibleProgress: Double
         var work: DispatchWorkItem?
         init(_ parent: EPUBWebPage) { self.parent = parent; lastCommand = parent.command; visibleProgress = parent.initialProgress }
-        @objc func doubleTap() { parent.toggleChrome() }
+        @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view else { return }
+            let point = gesture.location(in: view)
+            guard abs(point.x - view.bounds.midX) <= view.bounds.width / 6, abs(point.y - view.bounds.midY) <= view.bounds.height / 6 else { return }
+            parent.toggleChrome()
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true; applyStyle(progress: parent.initialProgress, fragment: parent.fragment)
             #if DEBUG

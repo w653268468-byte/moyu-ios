@@ -266,6 +266,8 @@ struct ReaderView: View {
                     }
                 }
             }
+         }.task(id: contentsDescending) {
+            await Task.yield(); proxy.scrollTo(current.chapter, anchor: .center)
          }.safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 8) {
                 ChapterOrderPicker(descending: $contentsDescending)

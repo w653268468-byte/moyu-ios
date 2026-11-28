@@ -48,9 +48,9 @@ struct ReadingStyle: DynamicProperty {
     @AppStorage("reader.speechRate") var speechRate = 0.5
     @AppStorage("reader.paged") var paged = true
     @AppStorage("reader.pageAnimation") var pageAnimation = "slide"
-    @AppStorage("reader.fullScreen") var fullScreen = false
+    @AppStorage("reader.fullScreen") var fullScreen = true
     @AppStorage("reader.tapMap") var tapMapValue = ReadingTapMap.allNext.stored
-    var tapMap: ReadingTapMap { ReadingTapMap(stored: tapMapValue) }
+    var tapMap: ReadingTapMap { var map = ReadingTapMap(stored: tapMapValue); map.actions[4] = .menu; return map }
     @AppStorage("reader.autoChangeSource") var autoChangeSource = false
     var paper: Paper { Paper(rawValue: paperName) ?? .cream }
     var font: Font {
@@ -74,7 +74,7 @@ struct ReadingStyle: DynamicProperty {
         fontSize = 21; lineSpacing = 10; paperName = Paper.cream.rawValue; serif = true
         fontFamily = "宋体"; bold = false; letterSpacing = 0; paragraphSpacing = 18
         horizontalMargin = 26; verticalMargin = 24; indent = true; showChapterTitle = true
-        keepAwake = false; brightness = 1; speechRate = 0.5; paged = true; fullScreen = false
+        keepAwake = false; brightness = 1; speechRate = 0.5; paged = true; fullScreen = true
         autoChangeSource = false
         characterConversion = "none"; epubOriginalLayout = true
         pageAnimation = "slide"
@@ -167,7 +167,7 @@ struct ReadingPreferences: View {
                         Text("仿真卷页").tag("curl")
                     }
                 }
-                Toggle("全屏阅读", isOn: Binding(get: { style.fullScreen }, set: { style.fullScreen = $0 }))
+                Toggle("收起底部控制栏", isOn: Binding(get: { style.fullScreen }, set: { style.fullScreen = $0 }))
                 Toggle("正文失败时自动换源", isOn: Binding(get: { style.autoChangeSource }, set: { style.autoChangeSource = $0 }))
                 Text("自动换源只接受同书名、同作者且能匹配当前章节的结果；信息不足时请手动选择。").font(.caption).foregroundStyle(.secondary)
                 Text("分页阅读时，点击动作按下方九宫格执行，长按任意位置打开菜单；左右滑动仍可翻页。滚动阅读时双击正文打开菜单。")

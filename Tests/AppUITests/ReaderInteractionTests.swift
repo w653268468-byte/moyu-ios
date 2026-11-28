@@ -49,6 +49,12 @@ final class ReaderInteractionTests: XCTestCase {
         }
         super.tearDown()
     }
+    @MainActor private func revealReaderControls(_ app: XCUIApplication) {
+        if !app.buttons["阅读设置"].isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.buttons["阅读设置"].waitForExistence(timeout: 5))
+    }
     @MainActor private func tapMenu(_ element: XCUIElement) {
         // SwiftUI Menu sometimes rejects AXScrollToVisible even when its label is
         // already on screen. Tap the visible label, then still verify the menu items.
@@ -101,7 +107,7 @@ final class ReaderInteractionTests: XCTestCase {
             XCTAssertTrue(text.waitForExistence(timeout: 5))
             XCTAssertGreaterThanOrEqual(text.frame.minY, 60, "The paper fills the screen, but text must avoid the island")
             XCTAssertLessThanOrEqual(text.frame.maxY, app.frame.maxY - 30)
-            let points: [(CGFloat, CGFloat)] = [(0.02, 0.2), (0.5, 0.4), (0.98, 0.6), (0.5, 0.94)]
+            let points: [(CGFloat, CGFloat)] = [(0.02, 0.2), (0.5, 0.25), (0.98, 0.6), (0.5, 0.94)]
             for (index, point) in points.enumerated() {
                 app.coordinate(withNormalizedOffset: CGVector(dx: point.0, dy: point.1)).tap()
                 let expected = NSPredicate(format: "label BEGINSWITH %@", "\(index + 2) / ")
@@ -111,8 +117,10 @@ final class ReaderInteractionTests: XCTestCase {
             let pageBeforeControls = indicator.label
             let textBeforeControls = text.label
             let canvasBeforeControls = canvas.frame
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
             XCTAssertTrue(app.buttons["返回书架"].waitForExistence(timeout: 5))
+            XCTAssertGreaterThan(app.buttons["阅读设置"].frame.midY, app.frame.height * 0.6)
+            XCTAssertGreaterThan(app.buttons["目录与书签"].frame.midY, app.frame.height * 0.6)
             XCTAssertEqual(indicator.label, pageBeforeControls, "Opening controls must not repaginate")
             XCTAssertEqual(text.label, textBeforeControls, "Opening controls must preserve the visible text")
             XCTAssertEqual(canvas.frame, canvasBeforeControls, "The paper must remain full screen with controls visible")
@@ -130,7 +138,7 @@ final class ReaderInteractionTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94)).tap()
             expectation(for: NSPredicate(format: "label BEGINSWITH %@", "6 / "), evaluatedWith: indicator)
             waitForExpectations(timeout: 5)
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
             XCTAssertTrue(app.buttons["返回书架"].waitForExistence(timeout: 5))
             for _ in 0..<2 {
                 let settings = app.buttons["阅读设置"]
@@ -180,7 +188,7 @@ final class ReaderInteractionTests: XCTestCase {
         app.buttons["离线下载"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["离线下载"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["已下载 3/3 章"].waitForExistence(timeout: 5))
-        app.buttons["完成"].tap(); book.tap()
+        app.buttons["完成"].tap(); book.tap(); revealReaderControls(app)
         let indicator = app.staticTexts["reader.pageIndicator"]
         XCTAssertTrue(indicator.waitForExistence(timeout: 10))
         if !app.buttons["章节目录"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.7) }
@@ -229,7 +237,7 @@ final class ReaderInteractionTests: XCTestCase {
         // enabled/hot-reader behavior has a separate end-to-end test below.
         let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-catalog-refresh", "-reader.prefetch.mode", "off"]; app.launch()
         let book = app.buttons.containing(.staticText, identifier: "目录更新测试书").firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap(); revealReaderControls(app)
         XCTAssertTrue(app.buttons["章节目录"].waitForExistence(timeout: 10)); app.buttons["章节目录"].tap()
         let order = app.segmentedControls["catalog.order"]
         XCTAssertTrue(order.waitForExistence(timeout: 5)); order.buttons["正序"].tap()
@@ -240,7 +248,7 @@ final class ReaderInteractionTests: XCTestCase {
         app.buttons["完成"].tap(); app.buttons["返回书架"].tap()
         app.buttons["离线下载"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["已下载 3/4 章"].waitForExistence(timeout: 10))
-        app.buttons["完成"].tap(); book.tap(); app.buttons["章节目录"].tap()
+        app.buttons["完成"].tap(); book.tap(); revealReaderControls(app); app.buttons["章节目录"].tap()
         app.swipeUp()
         XCTAssertTrue(order.buttons["倒序"].isHittable); order.buttons["倒序"].tap()
         app.buttons["catalog.chapter.3"].tap()
@@ -249,7 +257,7 @@ final class ReaderInteractionTests: XCTestCase {
         XCTAssertEqual(app.buttons["catalog.chapter.3"].value as? String, "当前章节")
         app.buttons["完成"].tap(); app.buttons["返回书架"].tap()
         app.terminate(); app.launchArguments = ["--ui-tab", "0"]; app.launch()
-        XCTAssertTrue(book.waitForExistence(timeout: 10)); book.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 10)); book.tap(); revealReaderControls(app)
         app.buttons["章节目录"].tap()
         XCTAssertEqual(app.buttons["catalog.chapter.3"].value as? String, "当前章节")
         app.terminate()
@@ -342,7 +350,7 @@ final class ReaderInteractionTests: XCTestCase {
     @MainActor func testSelectedTextExcerptAndNotePersistAndCanReturnToChapter() {
         let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-online-shelf"]; app.launch()
         let book = app.buttons.containing(.staticText, identifier: "离线书架测试").firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap(); revealReaderControls(app)
         XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); tapMenu(app.buttons["阅读菜单"])
         app.buttons["选择正文与摘录"].tap()
         XCTAssertTrue(app.textViews["excerpt.text"].waitForExistence(timeout: 5))
@@ -356,7 +364,7 @@ final class ReaderInteractionTests: XCTestCase {
         app.buttons["excerpt.open"].firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any)["reader.pageText"].firstMatch.waitForExistence(timeout: 5))
         app.terminate(); app.launch()
-        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap(); revealReaderControls(app)
         XCTAssertTrue(app.buttons["阅读菜单"].waitForExistence(timeout: 10)); tapMenu(app.buttons["阅读菜单"]); app.buttons["本书摘录"].tap()
         XCTAssertTrue(app.staticTexts["Saved thought"].waitForExistence(timeout: 5))
         app.buttons["编辑想法"].firstMatch.tap()
@@ -372,7 +380,7 @@ final class ReaderInteractionTests: XCTestCase {
     @MainActor func testPreloadedChapterAvoidsAnotherLoadingPageAndDefaultsToLight() {
         let app = application(); app.launchArguments = ["--ui-tab", "0", "--ui-prefetch-reader", "--ui-prefetch-rules", "-AppleInterfaceStyle", "Dark"]; app.launch()
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "预加载测试书")).firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 15)); book.tap(); revealReaderControls(app)
         let ready = app.staticTexts["prefetch.ready"]
         expectation(for: NSPredicate(format: "label MATCHES %@", "ready:[3-6]"), evaluatedWith: ready); waitForExpectations(timeout: 20)
         XCTAssertEqual(app.staticTexts["prefetch.cold"].label, "cold:1")
