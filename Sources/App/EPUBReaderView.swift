@@ -113,7 +113,7 @@ private struct EPUBReaderView: View {
                     }.safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 8) {
                             ChapterOrderPicker(descending: $contentsDescending)
-                            Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
+                            CatalogCurrentButton { chapterFilter = ""; catalogLocationRequest = UUID() }
                         }.padding(12).background(.bar)
                     }.searchable(text: $chapterFilter, prompt: "筛选章节标题").navigationTitle("EPUB 目录")
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { contents = false } } }

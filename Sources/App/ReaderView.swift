@@ -280,7 +280,7 @@ struct ReaderView: View {
                 HStack {
                     Text("共 \(document.chapters.count) 章").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
+                    CatalogCurrentButton { chapterFilter = ""; catalogLocationRequest = UUID() }
                 }
             }.padding(12).background(.bar)
          }

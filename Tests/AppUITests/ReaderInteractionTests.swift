@@ -231,6 +231,9 @@ final class ReaderInteractionTests: XCTestCase {
         app.buttons["catalog.current"].tap()
         XCTAssertTrue(app.buttons["catalog.chapter.1"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["catalog.chapter.1"].isHittable)
+        let catalogDone = app.buttons["完成"]
+        expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: catalogDone)
+        waitForExpectations(timeout: 5)
         app.buttons["完成"].tap(); app.buttons["返回书架"].tap()
         app.terminate(); app.launchArguments = ["--ui-tab", "0"]; app.launch()
         XCTAssertTrue(app.staticTexts["离线书架测试"].firstMatch.waitForExistence(timeout: 10))

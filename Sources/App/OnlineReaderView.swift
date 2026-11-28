@@ -236,7 +236,7 @@ struct OnlineReaderView: View {
                                     if contentsTab == "目录" {
                                         ChapterOrderPicker(descending: $contentsDescending)
                                         HStack {
-                                            Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
+                                            CatalogCurrentButton { chapterFilter = ""; catalogLocationRequest = UUID() }
                                             Spacer()
                                             Button(updatingCatalog ? "正在更新…" : "更新目录") { updateCatalog() }
                                                 .disabled(updatingCatalog || switching).accessibilityIdentifier("catalog.refresh")
