@@ -45,7 +45,7 @@ struct ScrollReadingView: UIViewRepresentable {
         self.onPosition = onPosition; self.toggleChrome = toggleChrome
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: ScrollReadingView
         var revision = ""
         weak var textView: PositionedTextView?
@@ -56,6 +56,11 @@ struct ScrollReadingView: UIViewRepresentable {
             NotificationCenter.default.addObserver(self, selector: #selector(appLeaving), name: UIApplication.willResignActiveNotification, object: nil)
         }
         @objc func appLeaving(_ notification: Notification) { flush() }
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let view = gesture.view else { return false }
+            let point = gesture.location(in: view)
+            return abs(point.x - view.bounds.midX) <= view.bounds.width / 6 && abs(point.y - view.bounds.midY) <= view.bounds.height / 6
+        }
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view else { return }
             let point = gesture.location(in: view)
@@ -93,6 +98,7 @@ struct ScrollReadingView: UIViewRepresentable {
         view.anchor = (resumeOffset, resumeFraction ?? 0)
         context.coordinator.textView = view
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.delegate = context.coordinator
         tap.numberOfTapsRequired = 1
         view.addGestureRecognizer(tap)
         return view

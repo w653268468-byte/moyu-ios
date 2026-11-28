@@ -183,6 +183,7 @@ private struct EPUBWebPage: UIViewRepresentable {
         web.navigationDelegate = context.coordinator; web.scrollView.delegate = context.coordinator
         web.isOpaque = false; web.backgroundColor = UIColor(style.paper.background)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.delegate = context.coordinator
         tap.numberOfTapsRequired = 1; web.addGestureRecognizer(tap)
         context.coordinator.web = web
         web.onResize = { [weak coordinator = context.coordinator] in
@@ -219,7 +220,7 @@ private struct EPUBWebPage: UIViewRepresentable {
         coordinator.flush(); coordinator.ready = false; coordinator.work?.cancel()
         web.stopLoading(); web.navigationDelegate = nil; web.scrollView.delegate = nil
     }
-    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         var parent: EPUBWebPage
         weak var web: WKWebView?
         var ready = false, restoring = false
@@ -227,6 +228,11 @@ private struct EPUBWebPage: UIViewRepresentable {
         var visibleProgress: Double
         var work: DispatchWorkItem?
         init(_ parent: EPUBWebPage) { self.parent = parent; lastCommand = parent.command; visibleProgress = parent.initialProgress }
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let view = gesture.view else { return false }
+            let point = gesture.location(in: view)
+            return abs(point.x - view.bounds.midX) <= view.bounds.width / 6 && abs(point.y - view.bounds.midY) <= view.bounds.height / 6
+        }
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view else { return }
             let point = gesture.location(in: view)
