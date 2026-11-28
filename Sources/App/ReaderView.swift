@@ -44,6 +44,8 @@ struct ReaderView: View {
     @State private var panel: ReaderPanel?
     @State private var selectionContext: ReadingSelectionContext?
     @State private var search = ""
+    @State private var chapterFilter = ""
+    @State private var catalogLocationRequest = UUID()
     @State private var cachedChapter = -1
     @State private var cachedSegments: [ReadingPage] = []
     @State private var cachedText = ""
@@ -238,7 +240,8 @@ struct ReaderView: View {
         ScrollViewReader { proxy in
          List {
             Section("目录 · \(document.chapters.count) 章") {
-                ForEach(ChapterOrder.indices(count: document.chapters.count, descending: contentsDescending), id: \.self) { position in
+                if filteredChapterIndices.isEmpty { Text("没有匹配的章节，请修改关键词。").foregroundStyle(.secondary) }
+                ForEach(filteredChapterIndices, id: \.self) { position in
                     let chapter = document.chapters[position]
                     Button { jump(chapter.firstPage); panel = nil } label: {
                         HStack {
@@ -250,7 +253,7 @@ struct ReaderView: View {
                 }
             }
             Section("书签 · \(liveBook.bookmarks.count)") {
-                if liveBook.bookmarks.isEmpty { Text("点击阅读页右上角的书签保存位置。").foregroundStyle(.secondary) }
+                if liveBook.bookmarks.isEmpty { Text("在阅读页中央点开底部菜单，选择保存书签。").foregroundStyle(.secondary) }
                 ForEach(liveBook.bookmarks) { mark in
                     Button { jump(mark.page); panel = nil } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -266,19 +269,28 @@ struct ReaderView: View {
                     }
                 }
             }
-         }.task(id: contentsDescending) {
-            await Task.yield(); proxy.scrollTo(current.chapter, anchor: .center)
+         }.task(id: "\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
+            guard chapterFilter.isEmpty else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            proxy.scrollTo(current.chapter, anchor: .center)
          }.safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 8) {
                 ChapterOrderPicker(descending: $contentsDescending)
                 HStack {
                     Text("共 \(document.chapters.count) 章").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("定位当前章") { proxy.scrollTo(current.chapter, anchor: .center) }.accessibilityIdentifier("catalog.current")
+                    Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
                 }
             }.padding(12).background(.bar)
          }
-        }.navigationTitle("目录与书签").navigationBarTitleDisplayMode(.inline)
+        }.searchable(text: $chapterFilter, prompt: "筛选章节标题").navigationTitle("目录与书签").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var filteredChapterIndices: [Int] {
+        ChapterOrder.indices(count: document.chapters.count, descending: contentsDescending).filter {
+            chapterFilter.isEmpty || document.chapters[$0].title.localizedCaseInsensitiveContains(chapterFilter)
+        }
     }
 
     private var searchResults: some View {

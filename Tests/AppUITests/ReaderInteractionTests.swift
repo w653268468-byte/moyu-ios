@@ -224,6 +224,13 @@ final class ReaderInteractionTests: XCTestCase {
         app.buttons["progress.chapter.confirm"].tap()
         app.buttons["章节目录"].tap()
         XCTAssertEqual(app.buttons["catalog.chapter.1"].value as? String, "当前章节")
+        let catalogSearch = app.searchFields.firstMatch
+        XCTAssertTrue(catalogSearch.waitForExistence(timeout: 5))
+        catalogSearch.tap(); catalogSearch.typeText("no-matching-chapter")
+        XCTAssertTrue(app.staticTexts["没有匹配的章节，请修改关键词。"].waitForExistence(timeout: 5))
+        app.buttons["catalog.current"].tap()
+        XCTAssertTrue(app.buttons["catalog.chapter.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["catalog.chapter.1"].isHittable)
         app.buttons["完成"].tap(); app.buttons["返回书架"].tap()
         app.terminate(); app.launchArguments = ["--ui-tab", "0"]; app.launch()
         XCTAssertTrue(app.staticTexts["离线书架测试"].firstMatch.waitForExistence(timeout: 10))

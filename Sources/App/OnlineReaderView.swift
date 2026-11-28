@@ -43,6 +43,7 @@ struct OnlineReaderView: View {
     @State private var positionRevision = UUID()
     @State private var contentsTab = "目录"
     @State private var chapterFilter = ""
+    @State private var catalogLocationRequest = UUID()
     @AppStorage("reader.contentsDescending") private var contentsDescending = false
     @State private var editingMark: OnlineReadingMark?
     @ObservedObject private var speech = ReaderSpeech.shared
@@ -201,6 +202,9 @@ struct OnlineReaderView: View {
                         ScrollViewReader { proxy in
                             List {
                               if contentsTab == "目录" {
+                               if !chapterFilter.isEmpty && !novel.chapters.contains(where: { $0.title.localizedCaseInsensitiveContains(chapterFilter) }) {
+                                   Text("没有匹配的章节，请修改关键词。").foregroundStyle(.secondary)
+                               }
                                ForEach(ChapterOrder.indices(count: novel.chapters.count, descending: contentsDescending).filter { chapterFilter.isEmpty || novel.chapters[$0].title.localizedCaseInsensitiveContains(chapterFilter) }, id: \.self) { number in
                                 let chapter = novel.chapters[number]
                                 Button { pendingOffset = 0; positionRevision = UUID(); selectChapter(number); showContents = false } label: {
@@ -221,16 +225,18 @@ struct OnlineReaderView: View {
                                     }.swipeActions { Button("删除", role: .destructive) { do { try online.removeMark(mark.id, in: novel) } catch { failure = error.localizedDescription } } }
                                 }
                               }
-                            }.task(id: "\(contentsTab)-\(contentsDescending)") {
+                            }.task(id: "\(contentsTab)-\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
                                 guard contentsTab == "目录", chapterFilter.isEmpty else { return }
-                                await Task.yield(); proxy.scrollTo(index, anchor: .center)
+                                await Task.yield()
+                                guard !Task.isCancelled else { return }
+                                proxy.scrollTo(index, anchor: .center)
                             }.safeAreaInset(edge: .top, spacing: 0) {
                                 VStack(spacing: 8) {
                                     Picker("目录与书签", selection: $contentsTab) { Text("目录").tag("目录"); Text("书签 · \(marks.count)").tag("书签") }.pickerStyle(.segmented)
                                     if contentsTab == "目录" {
                                         ChapterOrderPicker(descending: $contentsDescending)
                                         HStack {
-                                            Button("定位当前章") { chapterFilter = ""; proxy.scrollTo(index, anchor: .center) }.accessibilityIdentifier("catalog.current")
+                                            Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
                                             Spacer()
                                             Button(updatingCatalog ? "正在更新…" : "更新目录") { updateCatalog() }
                                                 .disabled(updatingCatalog || switching).accessibilityIdentifier("catalog.refresh")
