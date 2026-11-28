@@ -77,6 +77,22 @@ private actor OfflineCheckServer {
         await server.disconnect()
         guard try await reloaded.chapter(book.chapters[1], sourceID: book.sourceID).contains("离线下载测试正文"),
               await server.count("/1") == 2, await server.count("/2") == 3 else { throw SourceError.message("预取后切章仍重新访问网络") }
+        await server.reconnect()
+        var queuedBooks: [OnlineNovel] = []
+        for number in 1...3 {
+            var queued = OnlineNovel(title: "排队测试\(number)", url: URL(string: "https://offline-check.example/queue\(number)")!, sourceID: source.id)
+            queued.chapters = book.chapters
+            try reloaded.keep(queued); queuedBooks.append(queued)
+        }
+        for queued in queuedBooks { reloaded.startDownload(queued) }
+        guard reloaded.downloadQueue == [reloaded.downloadKey(queuedBooks[2])] else { throw SourceError.message("第三本书没有进入等待队列") }
+        reloaded.pauseDownload(queuedBooks[2])
+        guard reloaded.downloadQueue.isEmpty else { throw SourceError.message("取消等待没有移除任务") }
+        reloaded.startDownload(queuedBooks[2])
+        reloaded.pauseDownload(queuedBooks[0])
+        guard reloaded.downloadQueue.isEmpty, reloaded.downloadState(queuedBooks[2])?.phase == .downloading else { throw SourceError.message("有空位后未启动等待任务") }
+        try await wait { reloaded.downloadState(queuedBooks[1])?.phase == .completed && reloaded.downloadState(queuedBooks[2])?.phase == .completed }
+        reloaded.pauseAllDownloads()
         try reloaded.flushProgress()
     }
 }

@@ -12,7 +12,9 @@ struct OfflineBookControls: View {
                 if !state.message.isEmpty { Text(state.message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                 if !state.failed.isEmpty { Text("失败章节：" + state.failed.prefix(5).joined(separator: "、")).font(.caption).foregroundStyle(.orange) }
             }
-            if state?.phase == .downloading {
+            if online.downloadQueue.contains(online.downloadKey(book)) {
+                Button("取消等待", systemImage: "xmark.circle") { online.pauseDownload(book) }
+            } else if state?.phase == .downloading {
                 Button("暂停下载", systemImage: "pause.circle") { online.pauseDownload(book) }
             } else {
                 Button(state?.phase == .failed ? "重试未下载章节" : state?.phase == .completed ? "检查并补全下载" : "下载 / 继续下载", systemImage: "arrow.down.circle") { online.startDownload(book) }.disabled(book.chapters.isEmpty)

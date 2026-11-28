@@ -31,6 +31,7 @@ final class OnlineStore: ObservableObject {
     @Published private(set) var downloads: [String: OfflineDownloadState] = [:]
     private var downloadTasks: [String: Task<Void, Never>] = [:]
     private var downloadRuns: [String: UUID] = [:]
+    @Published private(set) var downloadQueue: [String] = []
     private var cacheRevision = UUID()
     private let chapterReads = ChapterReadCache()
     private let automaticCache: AutomaticChapterCache
@@ -64,7 +65,9 @@ final class OnlineStore: ObservableObject {
         writer.discardPendingAndWait()
         downloadWriter.discardPendingAndWait()
         downloads = (try? JSONDecoder().decode([String: OfflineDownloadState].self, from: Data(contentsOf: downloadsURL))) ?? [:]
-        for key in downloads.keys where downloads[key]?.phase == .downloading { downloads[key]?.phase = .paused }
+        for key in downloads.keys where downloads[key]?.phase == .downloading || downloads[key]?.message == "等待下载，前面的任务结束后自动开始" {
+            downloads[key]?.phase = .paused; downloads[key]?.message = "已暂停，可继续下载"
+        }
 
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -374,19 +377,24 @@ final class OnlineStore: ObservableObject {
     }
     func pauseDownload(_ book: OnlineNovel) {
         let key = downloadKey(book)
+        downloadQueue.removeAll { $0 == key }
         downloadRuns.removeValue(forKey: key); downloadTasks.removeValue(forKey: key)?.cancel()
         if downloads[key]?.phase == .downloading { downloads[key]?.phase = .paused; downloads[key]?.message = "已暂停，已下载章节保留"; persistDownloads() }
+        else if downloads[key] != nil { downloads[key]?.message = "已暂停，可继续下载"; persistDownloads() }
+        startWaitingDownloads()
     }
     func pauseAllDownloads() {
+        let waiting = Set(downloadQueue)
+        downloadQueue = []
         for task in downloadTasks.values { task.cancel() }
         downloadTasks = [:]; downloadRuns = [:]
-        for key in Array(downloads.keys) where downloads[key]?.phase == .downloading { downloads[key]?.phase = .paused; downloads[key]?.message = "已暂停，可继续下载" }
+        for key in Array(downloads.keys) where downloads[key]?.phase == .downloading || waiting.contains(key) { downloads[key]?.phase = .paused; downloads[key]?.message = "已暂停，可继续下载" }
         if !downloads.isEmpty { persistDownloads() }
     }
     func refreshDownload(_ book: OnlineNovel) async {
         let revision = cacheRevision
         let key = downloadKey(book)
-        guard downloadTasks[key] == nil else { return }
+        guard downloadTasks[key] == nil, !downloadQueue.contains(key) else { return }
         let root = directory
         let count = await Task.detached(priority: .utility) {
             book.chapters.reduce(0) { count, chapter in
@@ -394,7 +402,7 @@ final class OnlineStore: ObservableObject {
                 return count + (((try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 ? 1 : 0)
             }
         }.value
-        guard downloadTasks[key] == nil, !Task.isCancelled, cacheRevision == revision else { return }
+        guard downloadTasks[key] == nil, !downloadQueue.contains(key), !Task.isCancelled, cacheRevision == revision else { return }
         guard let current = novels.first(where: { $0.id == book.id && $0.sourceID == book.sourceID }),
               current.chapters.map(\.id) == book.chapters.map(\.id) else { return }
         let full = !book.chapters.isEmpty && count == book.chapters.count
@@ -405,15 +413,26 @@ final class OnlineStore: ObservableObject {
     }
     func startDownload(_ book: OnlineNovel) {
         let key = downloadKey(book)
-        guard !locked, downloadTasks[key] == nil else { return }
+        guard !locked, !clearingCache, downloadTasks[key] == nil, !downloadQueue.contains(key) else { return }
         guard !book.chapters.isEmpty else { errorMessage = "请先在小说详情获取章节目录，再下载。"; return }
-        guard downloadTasks.count < 2 else { errorMessage = "最多同时下载两本书，请先暂停一个任务。"; return }
         do { try keepCatalog(book) } catch { errorMessage = error.localizedDescription; return }
+        guard downloadTasks.count < 2 else {
+            downloadQueue.append(key)
+            var waiting = downloads[key] ?? OfflineDownloadState(phase: .paused, total: book.chapters.count)
+            waiting.phase = .paused; waiting.message = "等待下载，前面的任务结束后自动开始"
+            downloads[key] = waiting; persistDownloads(); return
+        }
         let token = UUID(); downloadRuns[key] = token
         downloads[key] = OfflineDownloadState(phase: .downloading, total: book.chapters.count, message: "正在检查已下载章节…")
         persistDownloads()
         downloadTasks[key] = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if downloadRuns[key] == token {
+                    downloadRuns.removeValue(forKey: key); downloadTasks.removeValue(forKey: key)
+                    startWaitingDownloads()
+                }
+            }
             let downloadClient = await client.isolatedWorker()
             let root = directory
             let cached = await Task.detached(priority: .utility) {
@@ -455,7 +474,16 @@ final class OnlineStore: ObservableObject {
             guard downloadRuns[key] == token else { return }
             downloads[key]?.phase = failures.isEmpty ? .completed : .failed
             downloads[key]?.message = failures.isEmpty ? "全书已下载，可离线阅读" : "\(failures.count) 章失败，可重试；已下载章节保留"
-            persistDownloads(); downloadRuns.removeValue(forKey: key); downloadTasks.removeValue(forKey: key)
+            persistDownloads()
+        }
+    }
+
+    private func startWaitingDownloads() {
+        guard !locked, !clearingCache else { return }
+        while downloadTasks.count < 2, !downloadQueue.isEmpty {
+            let key = downloadQueue.removeFirst()
+            guard let book = novels.first(where: { downloadKey($0) == key }) else { continue }
+            startDownload(book)
         }
     }
 
