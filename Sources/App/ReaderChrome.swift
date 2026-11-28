@@ -27,6 +27,7 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                       if !hidden {
+                        ScrollView(.vertical) {
                         VStack(spacing: 0) {
                             top()
                             Divider().overlay(paper.ink.opacity(0.08))
@@ -36,6 +37,9 @@ private struct ReaderChrome<Top: View, Bottom: View>: ViewModifier {
                                     .font(.caption).padding(.horizontal, 16).frame(minHeight: 44)
                             }.accessibilityIdentifier("reader.hideControls")
                         }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(maxHeight: min(220, geometry.size.height * 0.45))
                         .padding(.leading, max(geometry.safeAreaInsets.leading, safe.left))
                         .padding(.trailing, max(geometry.safeAreaInsets.trailing, safe.right))
                         .padding(.bottom, max(geometry.safeAreaInsets.bottom, safe.bottom))

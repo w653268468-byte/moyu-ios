@@ -3,6 +3,16 @@ import XCTest
 @testable import ReaderCore
 
 final class SourceHealthTests: XCTestCase {
+    func testStaleSuccessDoesNotKeepTakingFirstSearchSlots() throws {
+        let old = try makeSource("old"), fresh = try makeSource("fresh"), unknown = try makeSource("unknown")
+        let now = Date(), weekAgo = now.addingTimeInterval(-8 * 86400)
+        var health = SourceHealthLedger()
+        health.receive(old, failure: nil, latency: 1, hasResults: true, fullValidation: true, now: weekAgo)
+        health.receive(fresh, failure: nil, latency: 500, hasResults: true, now: now)
+        XCTAssertEqual(health.ordered([old, unknown, fresh], now: now).active.map(\.id), [fresh.id, unknown.id, old.id])
+        health.receive(old, failure: nil, latency: 5, hasResults: true, now: now)
+        XCTAssertEqual(health.ordered([old, unknown, fresh], now: now).active.first?.id, old.id)
+    }
     private func makeSource(_ name: String) throws -> BookSource {
         try JSONDecoder().decode(BookSource.self, from: JSONSerialization.data(withJSONObject: ["bookSourceName": name, "bookSourceUrl": "https://\(name).example", "searchUrl": "/search?key={{key}}", "ruleSearch": ["bookList": ".book", "name": "text", "bookUrl": "href"]]))
     }

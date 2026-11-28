@@ -103,7 +103,11 @@ public struct SourceHealthLedger: Codable, Sendable {
         func rank(_ source: BookSource) -> Int {
             guard let entry = value(source) else { return 2 }
             if entry.failures > 0 { return 4 }
-            return (entry.lastValidated ?? .distantPast) > now.addingTimeInterval(-7 * 86400) ? 0 : entry.hasResults ? 1 : 3
+            let recent = now.addingTimeInterval(-7 * 86400)
+            if (entry.lastValidated ?? .distantPast) > recent { return 0 }
+            if entry.hasResults && (entry.lastSuccess ?? .distantPast) > recent { return 1 }
+            // Old successes must not occupy every first worker slot indefinitely.
+            return 3
         }
         let sorted = sources.enumerated().sorted { left, right in
             let a = rank(left.element), b = rank(right.element)

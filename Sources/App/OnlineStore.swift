@@ -306,7 +306,7 @@ final class OnlineStore: ObservableObject {
         chapterCacheURL(directory: directory, chapter: chapter, sourceID: sourceID)
     }
 
-    func chapter(_ chapter: OnlineChapter, sourceID: String, requestClient: SourceClient? = nil) async throws -> String {
+    func chapter(_ chapter: OnlineChapter, sourceID: String, requestClient: SourceClient? = nil, retainForReading: Bool = true) async throws -> String {
         guard !clearingCache else { throw SourceError.message("正在清理章节缓存，请稍后重试。") }
         let cache = cacheURL(chapter, sourceID: sourceID)
         if let text = readyChapter(chapter, sourceID: sourceID) { return text }
@@ -317,7 +317,7 @@ final class OnlineStore: ObservableObject {
         }
         try Task.checkCancellation()
         guard revision == cacheRevision else { throw CancellationError() }
-        rememberChapter(text, at: cache)
+        if retainForReading { rememberChapter(text, at: cache) }
         return text
     }
 
@@ -351,12 +351,17 @@ final class OnlineStore: ObservableObject {
                 try await self.automaticCache.register(file, budgetBytes: budget, protected: protection)
             } catch { /* Prefetch failure is retried by the foreground reader. */ }
         }
+        // Prepare the immediate successor before spending CPU/network on farther chapters.
+        guard let nearest = pending.first else { return }
+        await fetch(nearest)
+        guard !Task.isCancelled else { return }
+        let remaining = Array(pending.dropFirst())
         await withTaskGroup(of: Void.self) { group in
             var next = 0
-            for _ in 0..<min(2, pending.count) { let chapter = pending[next]; next += 1; group.addTask { await fetch(chapter) } }
+            for _ in 0..<min(2, remaining.count) { let chapter = remaining[next]; next += 1; group.addTask { await fetch(chapter) } }
             while await group.next() != nil {
                 guard !Task.isCancelled else { group.cancelAll(); return }
-                if next < pending.count { let chapter = pending[next]; next += 1; group.addTask { await fetch(chapter) } }
+                if next < remaining.count { let chapter = remaining[next]; next += 1; group.addTask { await fetch(chapter) } }
             }
         }
     }
@@ -425,7 +430,16 @@ final class OnlineStore: ObservableObject {
                 guard !Task.isCancelled, downloadRuns[key] == token else { return }
                 do {
                     downloads[key]?.message = "正在下载：" + chapter.title
-                    _ = try await self.chapter(chapter, sourceID: book.sourceID, requestClient: downloadClient)
+                    do {
+                        _ = try await self.chapter(chapter, sourceID: book.sourceID, requestClient: downloadClient, retainForReading: false)
+                    } catch {
+                        try Task.checkCancellation()
+                        let kind = SourceFailureKind.classify(error.localizedDescription)
+                        guard kind == .timeout || kind == .network else { throw error }
+                        downloads[key]?.message = "网络暂时异常，正在重试：" + chapter.title
+                        try await Task.sleep(for: .seconds(1))
+                        _ = try await self.chapter(chapter, sourceID: book.sourceID, requestClient: downloadClient, retainForReading: false)
+                    }
                     try Task.checkCancellation()
                     guard downloadRuns[key] == token else { return }
                     count += 1
