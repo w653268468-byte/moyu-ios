@@ -53,6 +53,8 @@ private struct EPUBReaderView: View {
     @State private var fraction: Double
     @State private var fragment: String?
     @State private var contents = false
+    @State private var chapterFilter = ""
+    @State private var catalogLocationRequest = UUID()
     @State private var preferences = false
     @State private var showProgress = false
     @AppStorage("reader.contentsDescending") private var contentsDescending = false
@@ -95,17 +97,25 @@ private struct EPUBReaderView: View {
             .sheet(isPresented: $contents) {
                 NavigationStack {
                     ScrollViewReader { proxy in
-                    List(ChapterOrder.indices(count: publication.navigation.count, descending: contentsDescending), id: \.self) { index in
+                    List {
+                      if filteredNavigation.isEmpty { Text("没有匹配的章节，请修改关键词。").foregroundStyle(.secondary) }
+                      ForEach(filteredNavigation, id: \.self) { index in
                         let item = publication.navigation[index]
                         Button { jump(item.chapter, fragment: item.fragment); contents = false } label: {
                             HStack { Text(item.title); Spacer(); if item.chapter == chapter { Image(systemName: "checkmark").accessibilityLabel("当前章节") } }
                         }.id(index)
-                    }.task(id: contentsDescending) {
+                      }
+                    }.scrollDismissesKeyboard(.interactively).task(id: "\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
+                        guard chapterFilter.isEmpty else { return }
                         await Task.yield()
+                        guard !Task.isCancelled else { return }
                         if let target = publication.navigation.firstIndex(where: { $0.chapter == chapter }) { proxy.scrollTo(target, anchor: .center) }
                     }.safeAreaInset(edge: .top, spacing: 0) {
-                        ChapterOrderPicker(descending: $contentsDescending).padding(12).background(.bar)
-                    }.navigationTitle("EPUB 目录")
+                        VStack(spacing: 8) {
+                            ChapterOrderPicker(descending: $contentsDescending)
+                            Button("定位当前章") { chapterFilter = ""; catalogLocationRequest = UUID() }.accessibilityIdentifier("catalog.current")
+                        }.padding(12).background(.bar)
+                    }.searchable(text: $chapterFilter, prompt: "筛选章节标题").navigationTitle("EPUB 目录")
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { contents = false } } }
                     }
                 }
@@ -118,6 +128,11 @@ private struct EPUBReaderView: View {
                 }
             }
             .sheet(isPresented: $preferences) { NavigationStack { ReadingPreferences().toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { preferences = false } } } } }
+    }
+    private var filteredNavigation: [Int] {
+        ChapterOrder.indices(count: publication.navigation.count, descending: contentsDescending).filter {
+            chapterFilter.isEmpty || publication.navigation[$0].title.localizedCaseInsensitiveContains(chapterFilter)
+        }
     }
     private var readerControls: some View {
         HStack(spacing: 0) {

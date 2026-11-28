@@ -225,7 +225,7 @@ struct OnlineReaderView: View {
                                     }.swipeActions { Button("删除", role: .destructive) { do { try online.removeMark(mark.id, in: novel) } catch { failure = error.localizedDescription } } }
                                 }
                               }
-                            }.task(id: "\(contentsTab)-\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
+                            }.scrollDismissesKeyboard(.interactively).task(id: "\(contentsTab)-\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)-\(index)-\(novel.chapters.count)") {
                                 guard contentsTab == "目录", chapterFilter.isEmpty else { return }
                                 await Task.yield()
                                 guard !Task.isCancelled else { return }

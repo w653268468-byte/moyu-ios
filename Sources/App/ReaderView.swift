@@ -269,7 +269,7 @@ struct ReaderView: View {
                     }
                 }
             }
-         }.task(id: "\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
+         }.scrollDismissesKeyboard(.interactively).task(id: "\(contentsDescending)-\(chapterFilter)-\(catalogLocationRequest)") {
             guard chapterFilter.isEmpty else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
