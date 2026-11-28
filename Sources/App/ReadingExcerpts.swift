@@ -213,7 +213,7 @@ struct ReadingExcerptList: View {
                         Button("编辑想法") { editing = entry }
                         ShareLink(item: entry.quote + "\n" + entry.note + "\n——" + entry.bookTitle) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("分享摘录")
                     }.buttonStyle(.borderless).font(.caption)
-                }.padding(.vertical, 4).accessibilityIdentifier("excerpt.row")
+                }.padding(.vertical, 4)
                 .swipeActions { Button("删除", role: .destructive) { do { try store.delete(entry.id) } catch { message = error.localizedDescription } } }
             }
         }

@@ -364,7 +364,7 @@ final class ReaderInteractionTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5)); editor.tap(); editor.typeText(" updated")
         app.buttons["保存"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "updated")).firstMatch.waitForExistence(timeout: 5))
-        app.descendants(matching: .any)["excerpt.row"].firstMatch.swipeLeft(); app.buttons["删除"].firstMatch.tap()
+        app.cells.firstMatch.swipeLeft(); app.buttons["删除"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["暂无摘录"].waitForExistence(timeout: 5))
         app.terminate()
     }
